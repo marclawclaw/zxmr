@@ -109,6 +109,33 @@ fn the_message_must_be_signed_before_it_asks_anything() {
 }
 
 #[test]
+fn a_private_callers_run_is_lent_every_grant_its_message_came_with() {
+    let own = |program| Actor::new(AccountId::new(CALLER), program);
+    let me = own(PROGRAM);
+    let signed: BTreeSet<_> = [me, own(AccountId::new([2; 32])), own(AccountId::new([3; 32]))].into();
+    let message = Message::ProveChecks {
+        checks: vec![],
+        caller: CALLER,
+        now: 1_000,
+        ix: vec![9],
+        claims: vec![],
+        attestation: None,
+    };
+    let r = handle_message(&ReceiveInput {
+        receiver: me,
+        from: None,
+        grants: signed.clone(),
+        pre_state: ActorState::default(),
+        message: borsh::to_vec(&message).unwrap(),
+    });
+    let [to_root] = &r.sync_messages[..] else { panic!("one message") };
+    assert_eq!(to_root.to, root_actor());
+    assert_eq!(to_root.grants, signed, "its token programs' too: the root spends its zXMR with them");
+    let Message::ExecuteChecked { caller, .. } = borsh::from_slice(&to_root.message).unwrap() else { panic!("a run") };
+    assert_eq!(caller, CALLER);
+}
+
+#[test]
 fn one_message_reads_prices_at_a_time() {
     let signer = Actor::new(AccountId::new(CALLER), PROGRAM);
     let claims = vec![Claim { key: feed_key(FEEDS.value(), FEED.value()), value: None }];

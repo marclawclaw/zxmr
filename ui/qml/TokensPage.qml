@@ -70,10 +70,33 @@ Page {
                     readonly property var t: page.client.tokenOfMarket(modelData.id)
                     Layout.fillWidth: true
                     title: page.client.symbolOf(modelData.id)
-                    subtitle: qsTr("Market %1 · %2").arg(modelData.id).arg(page.client.nameOf(modelData.curator, modelData.curatorAddress))
+                    subtitle: page.client.userPrivate
+                        ? qsTr("Market %1 · the amount is public, held by your private account").arg(modelData.id)
+                        : qsTr("Market %1 · %2").arg(modelData.id).arg(page.client.nameOf(modelData.curator, modelData.curatorAddress))
                     value: t && typeof t.balance === "string" ? Z.xmr(t.balance, 6) : "—"
                     selected: index === page.picked
                     onClicked: page.picked = index
+                }
+            }
+
+            // What the wallet's private accounts hold in their own state, which only they see.
+            LogosText {
+                visible: page.client.privateHoldings.length > 0
+                text: qsTr("Private")
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                font.weight: Theme.typography.weightMedium
+            }
+            Repeater {
+                model: page.client.privateHoldings
+                delegate: LogosListRow {
+                    objectName: "privateHolding" + index
+                    required property var modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    title: page.client.symbolOf(modelData.market)
+                    subtitle: qsTr("Private · %1").arg(page.client.nameOf(modelData.account, modelData.accountAddress))
+                    value: Z.xmr(modelData.balance, 6)
                 }
             }
         }

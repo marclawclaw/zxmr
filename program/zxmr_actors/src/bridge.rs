@@ -53,9 +53,11 @@ fn handle_typed(input: &ReceiveInput, program: AccountId, root_actor: Actor, mes
             // then the root's run with their results.
             assert_ne!(input.receiver, root_actor, "zxmr: checks are made off the root");
             let checked = zxmr_core::Checked::check(&checks).unwrap_or_else(|e| panic!("zxmr: {e:?}"));
-            let party = Actor::new(AccountId::new(caller), program);
             let m = Message::ExecuteChecked { caller, now, ix, claims, attestation, checked };
-            return Response::keep_state().send(SyncMessage::new(root_actor, &m).with_grants([party]));
+            // Every grant this message came with goes on, as `Resume`'s do: a private caller's reach the root
+            // no other way, and the root lends the token programs only its caller's.
+            return Response::keep_state()
+                .send(SyncMessage::new(root_actor, &m).with_grants(input.grants.iter().copied()));
         }
         m => m,
     };

@@ -1518,7 +1518,7 @@ Item {
             compare(oracle.account, acct0)
         }
 
-        // Selecting: the backend lists the wallet's public accounts, nothing is chosen for the person,
+        // Selecting: the backend lists the wallet's accounts, nothing is chosen for the person,
         // and a pick changes that role only, through zxmr_module.
         function test_select_an_account_for_a_role() {
             const view = loaded(top.loadFixture())
@@ -1589,13 +1589,55 @@ Item {
             for (const role of ["operator", "oracle", "user"]) compare(view.client.roleAccount(role), acct0, role)
         }
 
+        // A wallet with private accounts: each kind under its heading, and, for a role that takes none, the private ones
+        // greyed with the reason said once.
+        function test_private_accounts_are_listed_under_their_heading() {
+            const why = "zXMR can't act from a private account for this yet."
+            const both = role => offered(role, [
+                { ref: "lez:regtest:" + b58a, kind: "public", label: "Main", short: short0 },
+                Object.assign({ ref: "lez:regtest:" + b58b, kind: "private", label: "Hidden", short: short1 }, role === "user" ? {} : { unusable: why }),
+                Object.assign({ ref: "lez:regtest:" + b58relayer, kind: "private", label: "Other", short: short63 }, role === "user" ? {} : { unusable: why }) ])
+            for (const c of [{ page: "curate", role: "curator" }, { page: "tokens", role: "user" }]) {
+                const f = top.loadFixture()
+                f.walletApp.accountSelectOwn = Object.assign(JSON.parse(both(c.role)), { via: "zxmr" })
+                const view = loaded(f)
+                view.show(c.page)
+                const bar = barOf(view, c.role)
+                bar.selectButton.clicked()
+                tryVerify(() => bar.dialog.list.count === 3, 2000)
+                const row = i => bar.dialog.list.itemAt(i)
+                const part = (i, name) => findChild(row(i), name + "_" + i)
+                compare([0, 1, 2].map(i => part(i, "pickGroup").visible ? part(i, "pickGroup").text : ""), ["Public", "Private", ""])
+                compare([0, 1, 2].map(i => row(i).button.enabled), [true, c.role === "user", c.role === "user"])
+                compare([0, 1, 2].map(i => part(i, "groupWhy").visible ? part(i, "groupWhy").text : ""), ["", c.role === "user" ? "" : why, ""])
+                verify(!row(1).why.visible)
+                bar.dialog.close()
+            }
+        }
+
+        // What a private depositor confirms says what stays public, and its balances say whose they are.
+        function test_a_private_depositor_is_told_what_others_see() {
+            const view = loaded(top.loadFixture())
+            const c = view.client
+            compare(c.userPrivate, false)
+            compare(c.privateNote("the amount"), "")
+            c.roles = Object.assign({}, c.roles, { user: Object.assign({}, c.roles.user, { private: true }) })
+            verify(c.userPrivate)
+            verify(c.privateNote("the amount").indexOf("Everyone can see the amount and this account's id") > 0)
+            c.privateHoldings = [{ market: c.markets[0].id, account: acct1, balance: "1500000000000" }]
+            view.show("tokens")
+            tryVerify(() => findChild(view, "privateHolding0") !== null, 2000)
+            compare(findChild(view, "privateHolding0").value, "1.5")
+            verify(findChild(view, "privateHolding0").subtitle.indexOf("Private · ") === 0)
+        }
+
         // While the wallet is asked the dialog says so, and says what the wallet named that zXMR does not use.
         function test_the_wallets_own_choice_is_said_and_its_notes_shown() {
             const f = top.loadFixture()
             const entry = { ref: "lez:regtest:" + b58b, kind: "public", label: "Curator" }
             f.walletApp.accountSelectProvider = { state: "ok", via: "wallet", account: acct1, ref: entry.ref, kind: "public", label: "Curator",
                                                   entry: entry, accounts: [Object.assign({ short: short1 }, entry)], error: "",
-                                                  note: "zXMR signs as public accounts only: 1 private account(s) the wallet named were ignored." }
+                                                  note: "zXMR can't act from a private account for this yet: 1 private account(s) the wallet named were ignored." }
             f.calls.account_change = { curator: { warnings: ["Something stays behind."] } }
             const view = loaded(f)
             view.show("curate")
@@ -1603,7 +1645,7 @@ Item {
             bar.selectButton.clicked()
             tryVerify(() => bar.dialog.opened, 2000)
             tryVerify(() => inOverlay("selectNote").visible, 2000)
-            verify(inOverlay("selectNote").text.indexOf("public accounts only") >= 0)
+            verify(inOverlay("selectNote").text.indexOf("can't act from a private account") >= 0)
             // The intro is the wallet's, not the list's.
             verify(inOverlay("selectIntro").text.indexOf("Choose it in your LEZ wallet") >= 0)
             verify(!inOverlay("selectAsking").visible)
@@ -1739,7 +1781,7 @@ Item {
             compare(bar.dialog.list.itemAt(0).button.text, "Account 3eHk  ·  3eHkM3…11jV")
             compare(bar.dialog.list.itemAt(1).button.text, "Curator  ·  BDrX4t…HKUz")
             // The own list's intro is the one that says the list is read from the wallet.
-            verify(inOverlay("selectIntro").text.indexOf("public accounts") >= 0)
+            verify(inOverlay("selectIntro").text.indexOf("Your LEZ wallet's accounts") >= 0)
             bar.dialog.list.itemAt(1).button.clicked()
             tryVerify(() => calls.some(c => c.m === "zxmr_ui.pickAccount"), 2000)
             compare(calls.find(c => c.m === "zxmr_ui.pickAccount").a, ["lez:regtest:" + b58b])
@@ -1756,7 +1798,7 @@ Item {
         // that says why, and not an error.
         function test_a_wallet_that_could_not_serve_leaves_the_own_list_with_a_quiet_note() {
             const f = top.loadFixture()
-            const note = "Your LEZ wallet could not offer an account for lez:local (failed), so these are its public accounts, listed here."
+            const note = "Your LEZ wallet could not offer an account for lez:local (failed), so these are its accounts, listed here."
             f.walletApp.accountSelectOwn = Object.assign(JSON.parse(offered("curator")), { via: "zxmr", note: note })
             const view = loaded(f)
             const calls = []

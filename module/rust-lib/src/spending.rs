@@ -173,7 +173,10 @@ fn decimal(v: &Value) -> Option<u128> {
 
 /// What `count` of `spend` cost at `fees`, in base units of LGO.
 pub fn estimate(spend: Spend, count: u64, fees: &FeeState) -> u128 {
-    let g = spend.gas();
+    cost_of(spend.gas(), count, fees)
+}
+
+fn cost_of(g: Gas, count: u64, fees: &FeeState) -> u128 {
     let one = u128::from(g.exec).saturating_mul(fees.exec).saturating_add(u128::from(g.stor).saturating_mul(fees.stor));
     one.saturating_mul(u128::from(count))
 }
@@ -196,7 +199,14 @@ struct Item {
     spend: Spend,
     #[serde(default = "one")]
     count: u64,
+    /// Sent from a private account.
+    #[serde(default)]
+    private: bool,
 }
+
+/// What a private transaction uses on top of what it has run in public: the check of its proof, and the proof
+/// (docs/gas.md, "How LEZ charges").
+const PRIVATE: Gas = gas(409_764, 236_000);
 
 const fn one() -> u64 {
     1
@@ -210,7 +220,11 @@ pub fn answer(request: &str, fees: impl FnOnce() -> Result<FeeState>) -> Result<
     let Ok(fees) = fees() else {
         return Ok(json!({ "fee": null, "amount": null, "text": UNREAD }));
     };
-    let fee = r.items.iter().fold(0u128, |sum, i| sum.saturating_add(estimate(i.spend, i.count, &fees)));
+    let price = |i: &Item| {
+        let proofs = if i.private { cost_of(PRIVATE, i.count, &fees) } else { 0 };
+        estimate(i.spend, i.count, &fees).saturating_add(proofs)
+    };
+    let fee = r.items.iter().fold(0u128, |sum, i| sum.saturating_add(price(i)));
     let amount = lgo(fee, 2);
     let text = format!("About {amount} in LEZ fees at the current price.");
     Ok(json!({ "fee": fee.to_string(), "amount": amount, "text": text }))
@@ -294,6 +308,16 @@ mod tests {
         // The two fees apart: 3,347,695 * 10 + 3,587 * 100.
         let busy = ask(json!([{ "spend": "prove_deposit" }]), r#"{"base_fee_exec":"10","base_fee_stor":"100"}"#);
         assert_eq!(busy["fee"], "33835650");
+    }
+
+    #[test]
+    fn a_private_send_pays_for_its_proof_too() {
+        let fees = json!({ "base_fee_exec": "8", "base_fee_stor": "8" }).to_string();
+        let of = |private: bool| {
+            let v = ask(json!([{ "spend": "request_redemption", "private": private }]), &fees);
+            v["fee"].as_str().unwrap().parse::<u128>().unwrap()
+        };
+        assert_eq!(of(true) - of(false), 8 * (409_764 + 236_000));
     }
 
     #[test]

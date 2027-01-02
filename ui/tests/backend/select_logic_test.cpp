@@ -53,8 +53,44 @@ private slots:
         QCOMPARE(chain(QString()), QStringLiteral("lez:local"));
     }
 
+    // A depositor may act as a private account, so its request names both kinds; no other role's does.
+    void only_a_depositor_is_asked_for_either_kind() {
+        const QJsonArray both{QStringLiteral("public"), QStringLiteral("private")}, one{QStringLiteral("public")};
+        for (const QString &role : {QStringLiteral("user"), QStringLiteral("curator"), QStringLiteral("operator"), QStringLiteral("oracle"), QStringLiteral("relayer")}) {
+            const QJsonArray kinds = params(role, kNet).value(QStringLiteral("effect")).toObject().value(QStringLiteral("kinds")).toArray();
+            QCOMPARE(kinds, role == QLatin1String("user") ? both : one);
+            QCOMPARE(asking(role, kNet).value(QStringLiteral("request")).toObject().value(QStringLiteral("kinds")).toArray(), kinds);
+        }
+    }
+
+    // Every account is listed, the private ones after: a role that cannot act as one says why and takes none.
+    void private_accounts_are_listed_and_greyed_where_zxmr_cannot_act_as_one() {
+        const QVariantList rows{row(kB, false, QStringLiteral("Hidden")), row(kA, true)};
+        const QJsonArray curator = choosing(QStringLiteral("curator"), kNet, rows, false, QString()).value(QStringLiteral("accounts")).toArray();
+        QCOMPARE(curator.size(), 2);
+        QCOMPARE(curator.at(0).toObject().value(QStringLiteral("ref")).toString(), refA());
+        const QJsonObject hidden = curator.at(1).toObject();
+        QCOMPARE(hidden.value(QStringLiteral("kind")).toString(), QStringLiteral("private"));
+        QCOMPARE(hidden.value(QStringLiteral("unusable")).toString(), QStringLiteral("zXMR can't act from a private account for this yet."));
+        QCOMPARE(picked(QStringLiteral("curator"), kNet, curator, refB()).value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
+
+        const QJsonArray user = choosing(QStringLiteral("user"), kNet, rows, false, QString()).value(QStringLiteral("accounts")).toArray();
+        QVERIFY(!user.at(1).toObject().contains(QStringLiteral("unusable")));
+        const QJsonObject ok = picked(QStringLiteral("user"), kNet, user, refB());
+        QCOMPARE(ok.value(QStringLiteral("state")).toString(), QStringLiteral("ok"));
+        QCOMPARE(ok.value(QStringLiteral("entry")).toObject(), entry(refB(), QStringLiteral("private"), QStringLiteral("Hidden")));
+        // A wallet with private accounts alone serves a depositor.
+        QCOMPARE(choosing(QStringLiteral("user"), kNet, {row(kB, false)}, false, QString()).value(QStringLiteral("state")).toString(), QStringLiteral("choosing"));
+        // The wallet's own answer names one, which it must hold as a private account.
+        const Receipt named = readReceipt(kNet, receipt({entry(refB(), QStringLiteral("private"))}), true, true, true);
+        QCOMPARE(named.error, QString());
+        QCOMPARE(named.accounts.at(0).toObject().value(QStringLiteral("kind")).toString(), QStringLiteral("private"));
+        QVERIFY(holds(rows, kB, true));
+        QVERIFY(!holds(rows, kA, true));
+    }
+
     void the_answer_lists_public_accounts_as_caip10_refs_with_labels() {
-        const QJsonArray accounts = answer(QStringLiteral("regtest"), {row(kA, true), row(kB, true, QStringLiteral("Main")), row(QStringLiteral("11").repeated(32), false)})
+        const QJsonArray accounts = answer(QStringLiteral("regtest"), {row(kA, true), row(kB, true, QStringLiteral("Main"))})
                                         .value(QStringLiteral("accounts")).toArray();
         QCOMPARE(accounts.size(), 2);
         const QJsonObject first = accounts.at(0).toObject();
@@ -211,7 +247,7 @@ private slots:
         const QString purpose = p.value(QStringLiteral("purpose")).toString();
         QVERIFY(!purpose.isEmpty() && purpose.size() <= 256);
         QVERIFY(purpose.contains(QStringLiteral("operator")));
-        // The profile's effect: schema, chain, only public, one.
+        // The profile's effect: schema, chain, one.
         const QJsonObject e = p.value(QStringLiteral("effect")).toObject();
         QCOMPARE(e.value(QStringLiteral("schema")).toString(), QStringLiteral("lez.accounts.v1"));
         QCOMPARE(e.value(QStringLiteral("chain")).toString(), QStringLiteral("lez:regtest"));
@@ -270,7 +306,7 @@ private slots:
         const QVariantList rows{row(kA, true), row(kB, true), row(QStringLiteral("11").repeated(32), false)};
         QCOMPARE(publicIds(rows), (QStringList{kA, kB}));
         const QJsonArray offered = choosing(role, kNet, withUnusable(rows, QJsonObject{{kA, why}}), false, QString()).value(QStringLiteral("accounts")).toArray();
-        QCOMPARE(offered.size(), 2);
+        QCOMPARE(offered.size(), 3);
         // After the ones that can, so that they never crowd those out of the list.
         QCOMPARE(offered.at(0).toObject().value(QStringLiteral("ref")).toString(), refB());
         QVERIFY(!offered.at(0).toObject().contains(QStringLiteral("unusable")));
@@ -341,7 +377,7 @@ private slots:
         const Receipt mixed = readReceipt(kNet, receipt({entry(QStringLiteral("handle"), QStringLiteral("private")), entry(refA())}), true, true);
         QCOMPARE(mixed.error, QString());
         QCOMPARE(mixed.accounts.size(), 1);
-        QVERIFY(mixed.note.contains(QStringLiteral("public accounts only")));
+        QVERIFY(mixed.note.contains(QStringLiteral("can't act from a private account")));
         const Receipt alone = readReceipt(kNet, receipt({entry(QStringLiteral("handle"), QStringLiteral("private"))}), true, true);
         QVERIFY(alone.error.contains(QStringLiteral("only private")));
         QVERIFY(alone.accounts.isEmpty());

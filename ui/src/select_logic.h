@@ -19,16 +19,17 @@
 //     once a wallet app provides the intent.
 //
 //   envelope: { purpose, effect }   effect: { schema: "lez.accounts.v1", chain: "lez:<reference>",
-//                                              kinds: ["public"], count: "one" }
-//   receipt:  { state: "done", effect, accounts: [{ ref, kind: "public", label? }], disclosed: [], refs: [] }
+//                                              kinds: ["public"] or ["public", "private"], count: "one" }
+//   receipt:  { state: "done", effect, accounts: [{ ref, kind, label? }], disclosed: [], refs: [] }
 //
-// `ref` of a public account is its CAIP-10 account, `<chain>:<base58 account id>`. The chain's reference
+// `ref` of an account, public or private, is its CAIP-10 account, `<chain>:<base58 account id>`. The chain's reference
 // is not settled by the LIP (its open question 1: what the node reports, a genesis hash?). The LEZ App's
 // stands for it: the name of the LEZ network the wallet is on (testnet, devnet, local, custom), which
 // `lezNetwork` reads from the wallet's sequencer as the LEZ App does. It is the LEZ network, not zXMR's
 // Monero network: the LEZ App serves `lez:<its network>` and `lez:regtest` only as an alias of `local`.
-// Everywhere below `network` is that LEZ network name. zXMR signs as public accounts only, so only public ones are asked for; a private one
-// in an answer is ignored, with a note. The effect digest the LIP's rule 4 has a requester check is not
+// Everywhere below `network` is that LEZ network name. `kinds` is what the role
+// can act as (`takesPrivate`): zXMR's own list shows the wallet's other accounts greyed, and a private one in a wallet's
+// answer to a role that takes none is ignored, with a note. The effect digest the LIP's rule 4 has a requester check is not
 // (zXMR sends no `expect`, so nothing is bound to it), and `id` is not asked: a handle is never needed.
 // Qt Core alone: tests/backend/select_logic_test.cpp.
 namespace zxmrselect {
@@ -45,8 +46,12 @@ QString lezNetwork(const QString &sequencerAddr, const QString &moneroNetwork);
 // CAIP-2 chain of the LEZ network `network` (testnet, devnet, local, custom): "lez:<network>"; "lez:local" for none.
 QString chain(const QString &network);
 
-// The effect: one public account.
-QJsonObject request(const QString &network);
+// Whether `role` can act as a private account (docs/private-accounts.md): a depositor's can, as zxmr_module's
+// roles.rs takes_private says.
+bool takesPrivate(const QString &role);
+
+// The effect: one account, public, or of either kind with `privateToo`.
+QJsonObject request(const QString &network, bool privateToo = false);
 
 // The intent's params: the envelope of ACTION-INTENTS with `purpose` (the requester's words, at most 256
 // characters) and the effect. `role` is curator, operator, oracle, user or relayer.
@@ -66,25 +71,25 @@ bool fallsBack(bool ok, const QString &error);
 QString fallbackNote(const QString &error, const QString &chain);
 
 // The fallback's answer, from lez_core's list_accounts rows (`{ account_id (hex), is_public, name?, label? }`):
-// the receipt's `accounts`, public ones only, in the order the wallet lists them, at most `limit`, each
-// `{ ref, kind, label }`. A row's own `label` or `name` (the labels lez_core keeps for it, see labelText) is the
+// the receipt's `accounts`, the public ones then the private ones, in the order the wallet lists them, at most `limit`
+// of each, each `{ ref, kind, label }`. Without `privateToo` the private ones are `unusable`, with why. A row's own `label` or `name` (the labels lez_core keeps for it, see labelText) is the
 // label; else the LEZ App's own default, "Account " and the first 4 characters of its base58 address. The hex
 // of an id is never a label. A row's `unusable` (withUnusable) goes with it: listed, greyed out, with why.
-QJsonObject answer(const QString &network, const QVariantList &rows, int limit = 24);
+QJsonObject answer(const QString &network, const QVariantList &rows, int limit = 24, bool privateToo = false);
 
 // A receipt (or an `answer`, which is the same shape) read: its public accounts, each `{ ref, kind, label }`, or
 // why it is refused. `one`: one account was asked for, so a receipt of more is refused (the wallet was to return only
 // what the person picked, and zXMR cannot tell which of several that was). Refused too: a receipt that is
 // not `done`, no `accounts` array, an entry that is no object or has no ref, a `kind` that is neither
 // public nor private, a ref that is not a CAIP-10 account (`lez:<reference>:<base58 id of 32 bytes>`) or is
-// another chain's, none public. A private account is ignored, said in `note`. An empty `label` is the LEZ
+// another chain's, none zXMR can use. Without `privateToo` a private account the wallet names is ignored, said in `note`. An empty `label` is the LEZ
 // App's default name. `fromWallet` false (the fallback's own answer) does not look for `state`.
 struct Receipt {
     QJsonArray accounts;
     QString note;
     QString error;  // "" when read
 };
-Receipt readReceipt(const QString &network, const QJsonObject &data, bool one, bool fromWallet);
+Receipt readReceipt(const QString &network, const QJsonObject &data, bool one, bool fromWallet, bool privateToo = false);
 
 // The ids (hex) of the public accounts, and the rows with why zxmr_module says an account cannot sign (its
 // unusable_accounts: `{ "<id>": why }`) as their `unusable`. Those come last: a wallet that deployed the programs
@@ -92,9 +97,9 @@ Receipt readReceipt(const QString &network, const QJsonObject &data, bool one, b
 QStringList publicIds(const QVariantList &rows);
 QVariantList withUnusable(const QVariantList &rows, const QJsonObject &why);
 
-// Whether lez_core's list_accounts rows hold a public account of this id (hex): an account the wallet names that
+// Whether lez_core's list_accounts rows hold an account of this id (hex) and kind: an account the wallet names that
 // the module cannot sign as is not one to act as.
-bool holds(const QVariantList &rows, const QString &hex);
+bool holds(const QVariantList &rows, const QString &hex, bool isPrivate = false);
 
 // The base58 address of an account (64 hex characters), as the LEZ App shows it; "" for anything else.
 QString address(const QString &hex);

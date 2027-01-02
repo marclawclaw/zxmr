@@ -110,6 +110,7 @@ pub const METHODS: &[(&str, Access)] = &[
     ("list", Open),
     ("records", Open),
     ("token", Open),
+    ("private_holdings", Open),
     ("collateral", Open),
     ("token_info", Open),
     ("feed_check", Open),

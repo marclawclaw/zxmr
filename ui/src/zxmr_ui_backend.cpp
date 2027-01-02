@@ -816,7 +816,7 @@ void ZxmrUiBackend::raiseSelect(quint64 seq, const QString &role, const QString 
             publishSelect(zxmrselect::refused(role, error));
             return;
         }
-        const zxmrselect::Receipt receipt = zxmrselect::readReceipt(network, data, true, true);
+        const zxmrselect::Receipt receipt = zxmrselect::readReceipt(network, data, true, true, zxmrselect::takesPrivate(role));
         if (!receipt.error.isEmpty()) {
             publishSelect(zxmrselect::failed(role, receipt.error));
             return;
@@ -826,23 +826,25 @@ void ZxmrUiBackend::raiseSelect(quint64 seq, const QString &role, const QString 
     });
 }
 
-// The account the wallet named is one lez_core holds as a public account. When lez_core does not answer, the read is
+// The account the wallet named is one lez_core holds, of the kind it was named as. When lez_core does not answer, the read is
 // kept (`m_selectRetry`) so "Check again" makes only it again, with the wallet's receipt.
 void ZxmrUiBackend::checkNamed(quint64 seq, const QString &role, const QString &network, const zxmrselect::Receipt &receipt)
 {
     modules().lez_core.list_accountsAsyncResult(
         [this, seq, role, network, receipt](logos::AsyncResult<QVariantList> reply) {
             if (seq != m_selectSeq) return;
-            const QString ref = receipt.accounts.at(0).toObject().value(QStringLiteral("ref")).toString();
+            const QJsonObject named = receipt.accounts.at(0).toObject();
+            const QString ref = named.value(QStringLiteral("ref")).toString();
+            const bool isPrivate = named.value(QStringLiteral("kind")).toString() == QLatin1String("private");
             QString why;
             const QString account = zxmrselect::accountOfCaip10(network, ref, &why);
             if (!reply.ok()) {
                 publishFailed(zxmrselect::unreadAccounts(role, QString::fromStdString(reply.error.code)),
                               [this, seq, role, network, receipt] { checkNamed(seq, role, network, receipt); });
-            } else if (!zxmrselect::holds(reply.value, account)) {
+            } else if (!zxmrselect::holds(reply.value, account, isPrivate)) {
                 m_selectRetry = nullptr;
                 m_selectRetrying = false;
-                publishSelect(zxmrselect::failed(role, QStringLiteral("The LEZ wallet named an account that zXMR's wallet does not hold as a public account, so it cannot act as it. Select again.")));
+                publishSelect(zxmrselect::failed(role, QStringLiteral("The LEZ wallet named an account that zXMR's wallet does not hold, so it cannot act as it. Select again.")));
             } else {
                 m_selectRetry = nullptr;
                 m_selectRetrying = false;
@@ -911,16 +913,16 @@ void ZxmrUiBackend::listAccounts(quint64 seq, const QString &role, const QString
 }
 
 // The names the person gave the wallet's accounts, which the LEZ App shows: lez_core keeps them as labels
-// (get_all_labels_for_account) and list_accounts does not carry them. Each public account's are read (at most
-// the picker's 24, in the wallet's order) and put in the row's `name`, as the LEZ App does; an account
+// (get_all_labels_for_account) and list_accounts does not carry them. Each account's are read (at most
+// the picker's 24 of each kind, in the wallet's order) and put in the row's `name`, as the LEZ App does; an account
 // whose labels cannot be read keeps none, and is listed by the LEZ App's default name. Reads only.
 void ZxmrUiBackend::nameAccounts(QVariantList rows, std::function<void(QVariantList)> done)
 {
+    const auto isPrivate = [&rows](int i) { return !rows.at(i).toMap().value(QStringLiteral("is_public")).toBool(); };
     QList<int> todo;
-    for (int i = 0; i < rows.size() && todo.size() < 24; ++i) {
-        const QVariantMap row = rows.at(i).toMap();
-        if (row.value(QStringLiteral("is_public")).toBool() && !row.value(QStringLiteral("account_id")).toString().isEmpty()) todo.append(i);
-    }
+    int listed[2] = {0, 0};
+    for (int i = 0; i < rows.size(); ++i)
+        if (!rows.at(i).toMap().value(QStringLiteral("account_id")).toString().isEmpty() && listed[isPrivate(i)]++ < 24) todo.append(i);
     if (todo.isEmpty()) {
         done(rows);
         return;
@@ -930,7 +932,7 @@ void ZxmrUiBackend::nameAccounts(QVariantList rows, std::function<void(QVariantL
     for (const int i : todo) {
         const QString id = rows.at(i).toMap().value(QStringLiteral("account_id")).toString();
         modules().lez_core.get_all_labels_for_accountAsyncResult(
-            id, false,
+            id, isPrivate(i),
             [named, left, i, done](logos::AsyncResult<QStringList> reply) {
                 if (reply.ok()) {
                     const QString text = zxmrselect::labelText(reply.value);
@@ -1364,6 +1366,7 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("get_config")) return z.get_configAsyncResult(done, timeout);
         if (method == QStringLiteral("state")) return z.stateAsyncResult(done, timeout);
         if (method == QStringLiteral("records")) return z.recordsAsyncResult(done, timeout);
+        if (method == QStringLiteral("private_holdings")) return z.private_holdingsAsyncResult(done, timeout);
         if (method == QStringLiteral("token")) return z.tokenAsyncResult(count(0), text(1), done, timeout);
         if (method == QStringLiteral("collateral"))
             return z.collateralAsyncResult(count(0), count(1), text(2), done, timeout);

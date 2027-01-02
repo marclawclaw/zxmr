@@ -172,6 +172,14 @@ QtObject {
     readonly property string oracleAccount: roleAccount("oracle")
     readonly property string userAccount: roleAccount("user")
     readonly property string relayerAccount: roleAccount("relayer")
+    // The depositor acts as a private account (docs/private-accounts.md): what it sends is proven on this computer.
+    readonly property bool userPrivate: roles.user !== undefined && roles.user !== null && roles.user.private === true
+
+    // What a confirmation adds while the depositor's account is private; "" while it is public. `shown`: what
+    // the transaction makes public, in words.
+    function privateNote(shown) {
+        return userPrivate ? " " + qsTr("The account is private. Everyone can see %1 and this account's id, but not what else it holds or where that came from. Your computer proves this first: it takes minutes, and your LEZ wallet does nothing else meanwhile.").arg(shown) : ""
+    }
 
     function isRealAccount(a) { return a !== "" && !/^0+$/.test(a) }
     function roleAccount(role) {
@@ -1468,6 +1476,7 @@ QtObject {
         client.handovers = []
         client.tokens = ({})
         client.tokensError = ""
+        client.privateHoldings = []
         client.collaterals = ({})
         client.curatorCollaterals = ({})
         client.userCollaterals = ({})
@@ -1521,6 +1530,7 @@ QtObject {
     // `quiet` (readBalances): `then` follows in place of the next step of the refresh; what could not be
     // read keeps the value it had.
     function readTokens(then, quiet) {
+        readPrivateHoldings()
         const found = ({})
         const ids = markets.map(m => Z.num(m.id))
         let left = ids.length, failed = ""
@@ -1544,6 +1554,13 @@ QtObject {
                 }
             })
         }
+    }
+
+    // `[{ market, account, accountAddress, balance }]`: the zXMR the wallet's private accounts hold in their own state.
+    // A read that fails keeps the last one: the market balances say when LEZ cannot be read.
+    property var privateHoldings: []
+    function readPrivateHoldings() {
+        call("private_holdings", [], function (err, held) { if (!err && held) client.privateHoldings = held })
     }
 
     // Each listed collateral of each market: the operator's balance of it (`collaterals`, for the
@@ -1902,7 +1919,7 @@ QtObject {
         const ids = ["curator", "operator", "oracle", "user", "relayer"].map(roleAccount).filter(a => a !== "" && !seen[a] && (seen[a] = true))
         const life = client.life
         for (const id of ids) {
-            callModule("lez_core", "get_all_labels_for_account", [id, false], function (err, labels) {
+            callModule("lez_core", "get_all_labels_for_account", [id, id === userAccount && userPrivate], function (err, labels) {
                 if (!life.alive || err || !labels || typeof labels === "string" || typeof labels.length !== "number") return
                 const text = Array.from(labels).filter(l => typeof l === "string" && l !== "").join(", ")
                 if (text === (accountLabels[id] || "")) return
@@ -2032,7 +2049,7 @@ QtObject {
 
     // ── The LEZ wallet's accounts, for the account picker ───────────────
 
-    // `[{ id, balance }]`: the open wallet's public accounts and their balances of
+    // `[{ id, isPrivate, balance }]`: the open wallet's accounts (at most 24 of each kind) and their balances of
     // LEZ's native token (lez_core, read only); empty when no wallet is open.
     property var walletAccounts: []
     property string walletAccountsError: ""
@@ -2061,11 +2078,13 @@ QtObject {
             if (err) { finish([], err); return }
             const had = ({})
             if (quiet) for (const w of walletAccounts) had[w.id] = w.balance
-            const found = (list || []).filter(a => a.is_public).map(a => ({ id: Z.hex(a.account_id), balance: had[Z.hex(a.account_id)] || "" })).slice(0, 24)
+            const kind = isPrivate => (list || []).filter(a => !a.is_public === isPrivate).slice(0, 24)
+                .map(a => ({ id: Z.hex(a.account_id), isPrivate: isPrivate, balance: had[Z.hex(a.account_id)] || "" }))
+            const found = kind(false).concat(kind(true))
             let left = found.length
             if (left === 0) { finish([], ""); return }
             found.forEach(function (a) {
-                callModule("lez_core", "get_balance", [a.id, true], function (e, b) {
+                callModule("lez_core", "get_balance", [a.id, !a.isPrivate], function (e, b) {
                     if (!e && b !== null && b !== undefined) a.balance = String(b)
                     if (--left === 0) finish(found, "")
                 })
@@ -2091,7 +2110,7 @@ QtObject {
     property bool roleChanging: false
 
     // Start choosing the account `role` (curator, operator, oracle, user or relayer) acts as: the
-    // LEZ wallet's public accounts are listed, nothing preselected.
+    // LEZ wallet's accounts are listed, nothing preselected.
     function selectAccount(role) {
         selectingRole = role
         roleChange = null

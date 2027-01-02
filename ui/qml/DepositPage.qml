@@ -295,6 +295,7 @@ Page {
                     confirmText: qsTr("Open the Monero wallet")
                     detail: qsTr("The Monero wallet app shows a payment of exactly %1, to send there. Once it is deep enough your node proves it on LEZ, signed by %2, without asking again.")
                         .arg(page.amountText).arg(page.client.nameOf(page.client.userAccount))
+                        + page.client.privateNote(qsTr("the Monero payment"))
                     spend: [{ spend: "prove_deposit" }]
                     onConfirmed: page.client.payDeposit(page.deposit.id, page.reserve, page.deposit.requested)
                 }
@@ -434,6 +435,7 @@ Page {
                         text: qsTr("Ask my Monero wallet for its key")
                         confirmText: qsTr("Ask for the key")
                         detail: qsTr("The Monero wallet app asks you to share the transaction's key. Your node then proves the payment on LEZ, signed by %1, without asking again.").arg(page.client.nameOf(page.client.userAccount))
+                                + page.client.privateNote(qsTr("the Monero payment"))
                         spend: [{ spend: "prove_deposit" }]
                         reason: !page.txidValid ? qsTr("Enter the transaction id first.")
                               : !page.client.backendReady ? qsTr("The Monero wallet app can't be reached from here.")
@@ -457,6 +459,7 @@ Page {
                         client: page.client
                         text: qsTr("Take the collateral")
                         detail: qsTr("You are paid from the operator's collateral instead of receiving %1, and your bond comes back. Your node asks LEZ for it, signed by %2.").arg(page.symbol).arg(page.client.nameOf(page.client.userAccount))
+                                + page.client.privateNote(qsTr("the amount"))
                         spend: [{ spend: "claim_deposit_default" }]
                         reason: page.busy ? qsTr("Waiting for LEZ…") : ""
                         onConfirmed: {

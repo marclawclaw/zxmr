@@ -21,9 +21,9 @@ import "Zxmr.js" as Z
 // could not read. One component for every role (curator, operator, oracle, user, relayer); each role's account is
 // its own, and zXMR never shares one choice between them (zxmr_module's roles.rs) nor chooses one for it.
 //
-// Selecting lists the LEZ wallet's public accounts by the names the person gave them in the LEZ App, else the
+// Selecting lists the LEZ wallet's accounts, the public ones then the private ones, by the names the person gave them in the LEZ App, else the
 // LEZ App's own "Account 7VDm", with their base58 addresses (the backend asks in the shape of the draft LIP's
-// `lez.accounts.select`; see src/select_logic.h), nothing preselected. What the person picked is checked by
+// `lez.accounts.select`; see src/select_logic.h), nothing preselected, each the role cannot act as greyed with why. What the person picked is checked by
 // zxmr_module before anything changes (`account_change`): it is refused with a reason (a relayer with a stake,
 // pending headers or a running push; an oracle account whose price is kept fresh; a transaction being sent), or
 // allowed with what stays behind with the account left, which the person confirms with "Change anyway".
@@ -163,6 +163,12 @@ Item {
                                 : qsTr("%1 account: none selected").arg(root.roleLabel)
                             color: root.account !== "" ? Theme.palette.text : Theme.palette.textTertiary
                             wrapMode: Text.Wrap
+                        }
+                        LogosText {
+                            objectName: "rolePrivate"
+                            visible: root.role === "user" && root.client.userPrivate
+                            text: qsTr("private")
+                            color: Theme.palette.textTertiary
                         }
                         LogosText {
                             objectName: "roleHot"
@@ -345,12 +351,12 @@ Item {
             spacing: Theme.spacing.medium
 
             // Who offers the accounts: the LEZ wallet itself, which asks the person (the `lez.accounts.select` intent), or,
-            // while no wallet app answers that, zXMR's own list of the wallet's public accounts.
+            // while no wallet app answers that, zXMR's own list of the wallet's accounts.
             LogosText {
                 objectName: "selectIntro"
                 Layout.fillWidth: true
                 text: root.ownList
-                    ? qsTr("The %1 signs and pays with this account. Your LEZ wallet's public accounts:").arg(root.client.roleName(root.role))
+                    ? qsTr("The %1 signs and pays with this account. Your LEZ wallet's accounts:").arg(root.client.roleName(root.role))
                     : qsTr("The %1 signs and pays with this account. Choose it in your LEZ wallet.").arg(root.client.roleName(root.role))
                 color: Theme.palette.textSecondary
                 wrapMode: Text.Wrap
@@ -394,7 +400,7 @@ Item {
                 color: Theme.palette.textSecondary
                 wrapMode: Text.Wrap
             }
-            // What the wallet named that zXMR does not use (a private account: zXMR signs as public accounts only).
+            // What the wallet named that zXMR does not use (a private account, for a role that takes none).
             LogosText {
                 objectName: "selectNote"
                 Layout.fillWidth: true
@@ -422,8 +428,29 @@ Item {
                     required property int index
                     readonly property alias button: pickButton
                     readonly property alias why: whyText
+                    readonly property bool isPrivate: modelData.kind === "private"
                     Layout.fillWidth: true
                     spacing: Theme.spacing.tiny
+                    // The heading of its kind, over the first of each. Without a private account there is nothing to tell apart.
+                    LogosText {
+                        id: groupText
+                        objectName: "pickGroup_" + offer.index
+                        visible: accounts.model.some(a => a.kind === "private") && (offer.index === 0 || accounts.model[offer.index - 1].kind !== offer.modelData.kind)
+                        text: offer.isPrivate ? qsTr("Private") : qsTr("Public")
+                        color: Theme.palette.textSecondary
+                        font.pixelSize: Theme.typography.secondaryText
+                        font.weight: Theme.typography.weightMedium
+                    }
+                    // The private ones are greyed for one reason, said once.
+                    LogosText {
+                        objectName: "groupWhy_" + offer.index
+                        Layout.fillWidth: true
+                        visible: groupText.visible && offer.isPrivate && text !== ""
+                        text: offer.modelData.unusable || ""
+                        color: Theme.palette.textTertiary
+                        font.pixelSize: Theme.typography.secondaryText
+                        wrapMode: Text.Wrap
+                    }
                     LogosButton {
                         id: pickButton
                         objectName: "pick_" + offer.index
@@ -437,7 +464,7 @@ Item {
                         id: whyText
                         objectName: "unusable_" + offer.index
                         Layout.fillWidth: true
-                        visible: text !== ""
+                        visible: text !== "" && !offer.isPrivate
                         text: offer.modelData.unusable || ""
                         color: Theme.palette.textTertiary
                         font.pixelSize: Theme.typography.secondaryText

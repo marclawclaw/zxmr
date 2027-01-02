@@ -34,6 +34,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 hex = "0.4"
 rand = "0.8"
+# RISC Zero's kernel, the part of a program's binary that LEZ does not keep (private.rs).
+risc0-zkos-v1compat = "2.2"
 # Times in the person's time zone (timefmt.rs): the machine's own, UTC or an IANA name. The zone
 # database is bundled (`tzdb-bundle-always`), so a name means the same on every machine and the same
 # in every test; only the machine's own zone is read from it (`tz-system`).

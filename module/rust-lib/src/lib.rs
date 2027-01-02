@@ -68,6 +68,7 @@ pub mod jobs;
 pub mod operate;
 pub mod oracle;
 pub mod overview;
+pub mod private;
 pub mod refusal;
 pub mod roles;
 pub mod service;
@@ -145,6 +146,7 @@ const ATTESTATION_MOVED: &str = "The attestation moved on; trying again with its
 
 /// A transaction that runs an instruction, and what it was built from.
 struct Execution {
+    /// The program's root, the caller, then the rest: each account, its program, and whether it signs.
     actors: Vec<(AccountId, AccountId, bool)>,
     message: Message,
     /// The attestation it read, if it read one, and the root bytes it claims.
@@ -230,6 +232,24 @@ pub trait Lez {
     /// accepted for one.
     fn own_accounts(&self) -> Result<Vec<String>> {
         Err("this LEZ client lists no wallet accounts".into())
+    }
+    /// The private accounts the LEZ wallet holds the keys of (`lez_core`'s `list_accounts`), hex, lower case.
+    fn private_accounts(&self) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+    /// The native token a private account of the wallet holds, as the wallet last saw it.
+    fn private_balance(&self, _id: &str) -> Result<u128> {
+        Err("this LEZ client reads no private accounts".into())
+    }
+    /// A private account of the wallet as the wallet last saw it, in [`Lez::account`]'s shape; `Null` when it gives
+    /// none.
+    fn private_account(&self, _id: &str) -> Result<Value> {
+        Err("this LEZ client reads no private accounts".into())
+    }
+    /// Prove and send a privacy-preserving transaction, returning as [`Lez::send`] does. Takes minutes, and
+    /// `lez_core` answers nothing else meanwhile.
+    fn send_private(&self, _tx: &private::PrivateSend) -> Result<Value> {
+        Err("this LEZ client sends no private transactions".into())
     }
     /// Whether the open LEZ wallet holds the key of the public account `id` (hex), and so can sign as it.
     /// `false` too while no wallet is open: [`Lez::own_accounts`] is empty then.
@@ -454,8 +474,12 @@ impl Kind {
 
 /// `program`'s state on `account` on LEZ, if it has any.
 pub(crate) fn actor_state_of(lez: &impl Lez, account: &AccountId, program: &AccountId) -> Result<Option<Vec<u8>>> {
+    state_in(&lez.account(&hex::encode(account))?, program)
+}
+
+/// What `a`, an account as [`Lez::account`] returns it, holds under `program`.
+fn state_in(a: &Value, program: &AccountId) -> Result<Option<Vec<u8>>> {
     let program = hex::encode(program);
-    let a = lez.account(&hex::encode(account))?;
     let Some(states) = a["actor_states"].as_array() else { return Ok(None) };
     let Some(state) = states.iter().find(|s| s["program"].as_str().is_some_and(|p| p.eq_ignore_ascii_case(&program)))
     else {
@@ -537,6 +561,15 @@ pub struct Token {
     pub holding_exists: bool,
     /// Its balance (0 without a holding); none without a holder.
     pub balance: Option<u128>,
+}
+
+/// What a private account of the wallet holds of a market's zXMR, in its own state: nobody else sees it. It is not
+/// the account's associated holding, which is public ([`Token::balance`]) and what a burn takes from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PrivateHolding {
+    pub market: MarketId,
+    pub account: AccountId,
+    pub balance: u128,
 }
 
 /// The token program's state on an account (`token_core::TokenState` of
@@ -845,10 +878,12 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
     /// ([`roles::roles_of`]: only a settlement may), else as its own.
     pub fn submit_as(&self, instruction: &Instruction, role: Option<roles::Role>) -> Result<Returned> {
         let program = self.config.program()?;
-        let caller = self.caller_as(instruction, role)?;
+        let role = roles::role_for(instruction, role)?;
+        let caller = self.config.account_of(role)?;
+        let private = self.config.is_private(role);
         let (execution, _) = resend_while_attestation_moves(
             || self.execution(&program, caller, instruction),
-            |x| self.send(x.actors.clone(), &x.message),
+            |x| if private { self.send_private(caller, x) } else { self.send(x.actors.clone(), &x.message) },
             |x| self.attestation_moved(x),
             || self.lez.trying_again(ATTESTATION_MOVED),
         )?;
@@ -893,6 +928,20 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
             attestation: run.attestation,
         };
         Ok(Execution { actors, message, claimed, value: out.value })
+    }
+
+    /// Send `x` as `caller`, a private account: its own actor under the program takes the message and hands it to
+    /// the root with the account's grants. No proof check is made there (`checks` is empty): the root makes them,
+    /// as for a public caller, which costs a little gas and saves minutes of proving.
+    fn send_private(&self, caller: AccountId, x: &Execution) -> Result<Value> {
+        let Message::Execute { caller: signer, now, ix, claims, attestation } = x.message.clone() else {
+            return Err("only an instruction is sent from a private account".into());
+        };
+        let message = Message::ProveChecks { checks: Vec::new(), caller: signer, now, ix, claims, attestation };
+        let message = borsh::to_vec(&message).map_err(|e| e.to_string())?;
+        let program = self.config.program()?;
+        let binary = |p: &AccountId| private::program_binary(&self.lez, p);
+        self.lez.send_private(&private::PrivateSend::new(program, caller, &x.actors, message, binary)?)
     }
 
     /// Whether the attestation's root is no longer the one `execution` claims.
@@ -1188,6 +1237,28 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         })
     }
 
+    /// What the wallet's private accounts hold of each market's zXMR in their own state, as the wallet last saw them.
+    pub fn private_holdings(&self) -> Result<Vec<PrivateHolding>> {
+        let accounts = self.lez.private_accounts()?;
+        if accounts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let program = self.config.program()?;
+        let token = self.root()?.tokens.token;
+        let markets = self.list_kind(Kind::Market)?.market;
+        let mut held = Vec::new();
+        for id in accounts {
+            let Some(state) = state_in(&self.lez.private_account(&id)?, &token)? else { continue };
+            // Another program's layout under the token program's name is not a holding of ours.
+            let Ok(TokenState::Holding { definition_id, balance }) = borsh::from_slice(&state) else { continue };
+            let market = markets.iter().find(|m| zxmr_definition(&program, m.id) == definition_id);
+            if let Some(m) = market.filter(|_| balance > 0) {
+                held.push(PrivateHolding { market: m.id, account: hash(&id)?, balance });
+            }
+        }
+        Ok(held)
+    }
+
     /// Collateral `index` of `market`: LEZ's native token or a token,
     /// `holder`'s balance of it (the depositor's account if `None`) and the
     /// market's escrow of it.
@@ -1210,7 +1281,7 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         let escrow = escrow(&program, market, &token);
         let (holding, balance, escrow_balance) = match asset {
             CollateralAsset::Native => {
-                (None, self.lez.native_balance(&hex::encode(holder))?, self.lez.native_balance(&hex::encode(escrow))?)
+                (None, self.native_balance(&holder)?, self.lez.native_balance(&hex::encode(escrow))?)
             }
             CollateralAsset::Token { definition } => {
                 let tokens = self.root()?.tokens;
@@ -1223,6 +1294,16 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
             }
         };
         Ok(CollateralBalance { market, index, asset, holder, holding, balance, escrow, escrow_balance })
+    }
+
+    /// What `holder` has of LEZ's native token: a private account's balance is the wallet's to say.
+    fn native_balance(&self, holder: &AccountId) -> Result<u128> {
+        let id = hex::encode(holder);
+        if self.config.is_private(Role::User) && self.config.account_hex(Role::User) == id {
+            self.lez.private_balance(&id)
+        } else {
+            self.lez.native_balance(&id)
+        }
     }
 
     /// The balance of the token program holding `holding` of `definition`

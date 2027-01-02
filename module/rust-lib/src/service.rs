@@ -23,7 +23,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::{json, Value};
@@ -37,6 +37,7 @@ use crate::{
     curate,
     deploy::{self, Program},
     forge::{NodeBlock, RelaySetup},
+    private::PrivateSend,
     roles::{self, Role},
     signer,
     spending::{self, Cost, FeeState},
@@ -136,6 +137,8 @@ pub struct Guarded<L> {
     pub refuse: Option<String>,
     pub busy: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     pub progress: Progress,
+    /// Since when `lez_core` makes a proof (ms), 0 while it makes none: all it does until the proof is over.
+    pub proving: Arc<AtomicU64>,
 }
 
 impl<L: Lez> Guarded<L> {
@@ -204,6 +207,52 @@ impl<L: Lez> Lez for Guarded<L> {
         Ok(sent)
     }
 
+    fn send_private(&self, tx: &PrivateSend) -> Result<Value> {
+        self.refused()?;
+        self.free()?;
+        let sender = hex::encode(tx.sender()?);
+        if !self.inner.private_accounts()?.contains(&sender) {
+            return Err(format!(
+                "Nothing was sent: your LEZ wallet does not hold the private account {}. Unlock the wallet that does \
+                 (the LEZ App), then try again.",
+                crate::account_short(&sender)
+            ));
+        }
+        self.progress.say(PROVING);
+        self.proving.store(now_ms(), Ordering::SeqCst);
+        let sent = self.inner.send_private(tx);
+        self.proving.store(0, Ordering::SeqCst);
+        let sent = sent.map_err(|e| {
+            if e.starts_with(REFUSED) {
+                let payer = Payer { account: &sender, balance: self.inner.private_balance(&sender).ok() };
+                Unsent::refused(&e, &payer, None).to_string()
+            } else {
+                self.worded(e, &sender, || None)
+            }
+        })?;
+        self.progress.included(Tx {
+            hash: sent["tx_hash"].as_str().unwrap_or_default().to_owned(),
+            block: sent["block_id"].as_u64(),
+            cost: spending::cost(&sent),
+        });
+        Ok(sent)
+    }
+
+    fn private_accounts(&self) -> Result<Vec<String>> {
+        self.free()?;
+        self.inner.private_accounts()
+    }
+
+    fn private_account(&self, id: &str) -> Result<Value> {
+        self.free()?;
+        self.inner.private_account(id)
+    }
+
+    fn private_balance(&self, id: &str) -> Result<u128> {
+        self.free()?;
+        self.inner.private_balance(id)
+    }
+
     fn account(&self, id: &str) -> Result<Value> {
         self.free()?;
         self.inner.account(id)
@@ -259,6 +308,10 @@ impl<L: Lez> Lez for Guarded<L> {
         self.inner.now_ms()
     }
 }
+
+/// What a job says while a private account's transaction is made.
+const PROVING: &str = "Your LEZ wallet is proving this on your computer, which takes minutes. Keep the app open. The \
+                       wallet does nothing else meanwhile.";
 
 /// How the error of a transaction that a block took in and the program refused there starts.
 const FAILED: &str = "Failed: included in ";
@@ -367,6 +420,8 @@ struct Shared {
     deploys: Mutex<DeployState>,
     records: Mutex<RecordsCache>,
     jobs: Jobs,
+    /// [`Guarded::proving`].
+    proving: Arc<AtomicU64>,
     /// The worker of the oracle and the key images runs.
     worker: AtomicBool,
     /// Until when the oracle queues nothing ([`Service::step_aside`]).
@@ -443,6 +498,18 @@ fn write_atomically(path: &std::path::Path, text: &str) -> std::io::Result<()> {
 }
 
 impl Shared {
+    /// Why LEZ is not read now, while the wallet makes a proof.
+    fn proving(&self) -> Option<String> {
+        let since = match self.proving.load(Ordering::SeqCst) {
+            0 => return None,
+            since => now_ms().saturating_sub(since),
+        };
+        Some(format!(
+            "lez_busy: your LEZ wallet is proving a private transaction ({} so far) and answers nothing else until it is done",
+            crate::jobs::lasted(since)
+        ))
+    }
+
     /// Why LEZ is not read now, while a program uploads.
     fn uploading(&self) -> Option<String> {
         let d = locked(&self.deploys);
@@ -544,6 +611,7 @@ impl<B: Backends> Service<B> {
                 deploys: Mutex::new(DeployState::default()),
                 records: Mutex::new(RecordsCache::default()),
                 jobs: Jobs::new(),
+                proving: Arc::default(),
                 worker: AtomicBool::new(false),
                 aside: Mutex::new(None),
             }),
@@ -648,7 +716,7 @@ impl<B: Backends> Service<B> {
         }
         let program = crate::account_id(&config.program_id).ok()?;
         let kept = locked(&self.s.check).clone();
-        let lez = Guarded { inner: self.b.lez(), refuse: None, busy: self.busy_check(), progress: Progress::none() };
+        let lez = self.lez_for(None, &Progress::none());
         let c = match verify::kept_or_new(kept.as_ref(), &lez, &program, config) {
             Ok(c) => c,
             Err(e) => {
@@ -678,11 +746,17 @@ impl<B: Backends> Service<B> {
 
     fn busy_check(&self) -> Arc<dyn Fn() -> Option<String> + Send + Sync> {
         let s = Arc::clone(&self.s);
-        Arc::new(move || s.uploading())
+        Arc::new(move || s.uploading().or_else(|| s.proving()))
     }
 
     fn lez_for(&self, refuse: Option<String>, progress: &Progress) -> Guarded<B::L> {
-        Guarded { inner: self.b.lez(), refuse, busy: self.busy_check(), progress: progress.clone() }
+        Guarded {
+            inner: self.b.lez(),
+            refuse,
+            busy: self.busy_check(),
+            progress: progress.clone(),
+            proving: Arc::clone(&self.s.proving),
+        }
     }
 
     /// The module's logic on the current config, with the price-feed program
@@ -1102,6 +1176,10 @@ impl<B: Backends> Service<B> {
         self.view_reply(&self.config(), run())
     }
 
+    pub fn private_holdings(&self) -> String {
+        self.view_reply(&self.config(), self.reader().private_holdings())
+    }
+
     pub fn collateral(&self, market: u64, index: u64, holder: String) -> String {
         let run = || {
             let holder = opt(&holder).map(|h| crate::account_id(h).map_err(|e| format!("holder: {e}"))).transpose()?;
@@ -1342,8 +1420,12 @@ impl<B: Backends> Service<B> {
                 }
             };
             let mut change = roles::check_relayer_change(config["account"].as_str().unwrap_or(""), to, &holds);
+            if change.ok && choice.is_some_and(|c| c.private) {
+                change.ok = false;
+                change.refusal = roles::NO_PRIVATE.to_owned();
+            }
             if change.ok {
-                self.must_be_the_wallets(&mut change);
+                self.must_be_the_wallets(&mut change, false);
             }
             return Ok(change);
         }
@@ -1363,8 +1445,13 @@ impl<B: Backends> Service<B> {
         } else {
             roles::check_change(&config, role, to, sending)
         };
+        let private = choice.is_some_and(|c| c.private);
+        if change.ok && private && !roles::takes_private(role.name()) {
+            change.ok = false;
+            change.refusal = roles::NO_PRIVATE.to_owned();
+        }
         if change.ok && !clearing {
-            self.must_be_the_wallets(&mut change);
+            self.must_be_the_wallets(&mut change, private);
         }
         if change.ok && !from.is_empty() {
             let held = records.as_ref().map(|r| roles::holdings(r, &from));
@@ -1382,12 +1469,15 @@ impl<B: Backends> Service<B> {
     /// Refuse the change unless `lez_core` lists the account as one of the wallet's own (its public
     /// accounts) and it can sign ([`signer::unusable`]): the node would otherwise sign as a name nobody
     /// holds the key of, as someone else's account or as a program, and every send as it would fail.
-    fn must_be_the_wallets(&self, change: &mut roles::Change) {
+    /// A `private` one is asked for among its private accounts, and no program's address is ever one.
+    fn must_be_the_wallets(&self, change: &mut roles::Change, private: bool) {
         let refuse = |change: &mut roles::Change, why: String| {
             change.ok = false;
             change.refusal = why;
         };
-        match self.b.lez().own_accounts() {
+        let lez = self.b.lez();
+        match if private { lez.private_accounts() } else { lez.own_accounts() } {
+            Ok(list) if private && list.contains(&change.to) => {}
             Ok(list) if list.iter().any(|a| a.eq_ignore_ascii_case(&change.to)) => {
                 let bridge = self.config().program_id;
                 match crate::hash(&change.to).and_then(|a| signer::unusable(&self.b.lez(), &bridge, &a)) {
@@ -2289,6 +2379,8 @@ mod tests {
         configured: Mutex<Vec<Value>>,
         /// The LEZ wallet's own accounts (`lez_core`'s `list_accounts`).
         own: Mutex<Vec<String>>,
+        /// Its private accounts.
+        private: Mutex<Vec<String>>,
         /// The accounts LEZ holds, by id (hex); nothing for any other.
         on_lez: Mutex<BTreeMap<String, Value>>,
         /// Accounts the LEZ wallet names and holds no key of.
@@ -2330,6 +2422,13 @@ mod tests {
         }
         fn own_accounts(&self) -> Result<Vec<String>> {
             Ok(locked(&self.0.own).clone())
+        }
+        fn private_accounts(&self) -> Result<Vec<String>> {
+            Ok(locked(&self.0.private).clone())
+        }
+        fn send_private(&self, _: &PrivateSend) -> Result<Value> {
+            self.0.upload.pass();
+            Ok(json!({ "success": true, "tx_hash": "ab12", "block_id": 7 }))
         }
         fn new_account(&self) -> Result<String> {
             self.0.accounts.pass();
@@ -2410,6 +2509,7 @@ mod tests {
             own: Mutex::new([A, B, C, 0x11, 0x77].iter().map(|n| hex::encode([*n; 32])).collect()),
             on_lez: Mutex::new(BTreeMap::new()),
             keyless: Mutex::new(Vec::new()),
+            private: Mutex::new(Vec::new()),
             signed: Mutex::new(Vec::new()),
             refusal: Mutex::new("mock: nothing is sent".to_owned()),
             reverts: Mutex::new(None),
@@ -3402,7 +3502,57 @@ mod tests {
     }
 
     #[test]
-    fn the_wallets_entry_is_refused_when_it_is_not_a_public_account_of_this_chain() {
+    fn only_a_depositor_acts_as_a_private_account_and_only_as_the_wallets_own() {
+        let (svc, world) = setup();
+        let private = entry("lez:local", 0x77, "private", "Hidden");
+        let change = |role: &str| parsed(&svc.account_change(role.into(), private.clone()))["result"].clone();
+        assert!(change("user")["refusal"].as_str().unwrap().contains("LEZ wallet lists no accounts"));
+        locked(&world.private).push(who(0x77));
+        for role in ["curator", "operator", "oracle"] {
+            assert_eq!(
+                (change(role)["ok"].clone(), change(role)["refusal"].as_str()),
+                (json!(false), Some(roles::NO_PRIVATE))
+            );
+        }
+        assert_eq!(parsed(&choose(&svc, "user", private.clone()))["ok"], true);
+        assert_eq!((roles(&svc)["user"]["private"].clone(), svc.config().is_private(Role::User)), (json!(true), true));
+        // The same id named as a public account is not one the wallet signs as.
+        let public = parsed(&svc.account_change("user".into(), entry("lez:local", 0x77, "public", "x")));
+        assert_eq!(public["result"]["ok"], false);
+        // A public account chosen next is public again.
+        assert_eq!(parsed(&choose(&svc, "user", entry("lez:local", B, "public", "Main")))["ok"], true);
+        assert!(!svc.config().is_private(Role::User));
+    }
+
+    /// While the wallet proves, `lez_core` answers nothing: reads say so at once, and work again after.
+    #[test]
+    fn a_private_send_says_that_the_wallet_is_busy_and_is_refused_for_an_account_it_does_not_hold() {
+        let (svc, world) = setup();
+        let me = [0x77; 32];
+        let tx = move || PrivateSend::new([1; 32], me, &[(me, [1; 32], true)], vec![], |_| Ok(vec![])).unwrap();
+        let none = svc.lez_for(None, &Progress::none()).send_private(&tx()).unwrap_err();
+        assert!(none.starts_with("Nothing was sent: "), "{none}");
+        locked(&world.private).push(hex::encode(me));
+        world.upload.shut();
+        let started = parsed(&svc.job("t", "Sending", move |s, p| s.lez_for(None, p).send_private(&tx())));
+        world.upload.until_reached(1);
+        let read = svc.lez_for(None, &Progress::none()).account(&who(A)).unwrap_err();
+        assert!(read.starts_with("lez_busy: your LEZ wallet is proving"), "{read}");
+        world.upload.open();
+        while svc.busy() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let job = parsed(&svc.job_status(started["result"]["job"].as_u64().unwrap()))["result"].clone();
+        assert_eq!(
+            (job["state"].as_str(), job["sent"].as_str()),
+            (Some("done"), Some("Included in LEZ block 7")),
+            "{job}"
+        );
+        assert!(svc.lez_for(None, &Progress::none()).account(&who(A)).is_ok());
+    }
+
+    #[test]
+    fn the_wallets_entry_is_refused_when_it_is_not_an_account_of_this_chain() {
         let (svc, _world) = setup();
         let refuses = |given: String, what: &str| {
             for r in [
@@ -3417,9 +3567,8 @@ mod tests {
         };
         // Another namespace, said.
         refuses(entry("eip155:1", B, "public", "x"), "eip155:1");
-        // A private one: zXMR signs as public accounts only.
-        refuses(entry("lez:local", B, "private", "x"), "public accounts only");
-        refuses(json!({ "ref": crate::address::caip10("lez:local", &[B; 32]) }).to_string(), "not a public account");
+        // One that does not say what it is.
+        refuses(json!({ "ref": crate::address::caip10("lez:local", &[B; 32]) }).to_string(), "public or private");
         // Malformed refs and entries.
         refuses(json!({ "ref": "lez:local:0OIl", "kind": "public" }).to_string(), "not an account address");
         refuses(json!({ "ref": hex::encode([B; 32]), "kind": "public" }).to_string(), "not a CAIP-10");
@@ -3630,7 +3779,13 @@ mod tests {
     fn a_finished_send_says_what_it_cost() {
         let (svc, _world) = setup();
         let started = parsed(&svc.job("submit", "Sending", |_, p| {
-            let lez = Guarded { inner: Charging, refuse: None, busy: Arc::new(|| None), progress: p.clone() };
+            let lez = Guarded {
+                inner: Charging,
+                refuse: None,
+                busy: Arc::new(|| None),
+                progress: p.clone(),
+                proving: Arc::default(),
+            };
             lez.send(vec![], 0, vec![], vec![], vec![])
         }));
         let id = started["result"]["job"].as_u64().unwrap();

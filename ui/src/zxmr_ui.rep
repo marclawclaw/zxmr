@@ -46,7 +46,7 @@ class ZxmrUi
     // "empty" | "refused"), title, retry and, while it is read again, retrying. The request and the answer are
     // the draft LIP's `lez.accounts.select` (src/select_logic.h): request { schema: "lez.accounts.v1",
     // chain, kinds: ["public"], count: "one" }, accounts [{ ref (CAIP-10), kind, label }]. `choosing`:
-    // the wallet's public accounts are listed, waiting on the person; `ok`: `account` (64 hex digits)
+    // the wallet's accounts are listed, waiting on the person; `ok`: `account` (64 hex digits)
     // is the one picked, from what was offered. "" until asked. Nothing is preselected.
     PROP(QString accountSelectJson="" READONLY)
     // Asking the Monero wallet app to let zxmr_module use the reserve wallet (monero.wallet.automate;
@@ -153,7 +153,7 @@ class ZxmrUi
     // The person picks the LEZ account `role` (curator, operator, oracle, user or relayer) acts as. No LEZ
     // wallet app that provides `lez.accounts.select` is asked first, for the chain of the LEZ network the wallet
     // is on (read from lez_core's sequencer); when none provides it or it answers failed, the backend lists
-    // lez_core's public accounts in the intent's shape (accountSelectJson). `network` is zXMR's Monero network,
+    // lez_core's accounts in the intent's shape (accountSelectJson). `network` is zXMR's Monero network,
     // which only decides the LEZ network when the wallet's cannot be read.
     SLOT(void selectAccount(QString role, QString network))
     // The person picked `ref`, one of those listed; answers ok with its account, or failed.

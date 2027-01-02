@@ -38,6 +38,7 @@ use crate::{
     forge::{NodeBlock, RelaySetup},
     headers_store::{self, Source},
     inclusion::{self, wait_until, Wall, Watch, PACE},
+    private::{self, PrivateSend},
     service::{err, now_ms, ok, reply_value, Backends, Service},
     spending::FeeState,
     unsent::Unsent,
@@ -197,6 +198,9 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// balance }`, for `holder` (hex) or, if empty, the depositor's account; with none chosen
     /// `holder`, `holding` and `balance` are null.
     fn token(&self, market: u64, holder: String) -> String;
+    /// What the LEZ wallet's private accounts hold of each market's zXMR in their own state, as the wallet last saw
+    /// it: `[{ market, account, balance }]`, none that is empty.
+    fn private_holdings(&self) -> String;
     /// Collateral `index` of market `market`: `{ market, index, asset
     /// ({ kind: "native" } or { kind: "token", definition }), holder,
     /// holding (a token's associated holding; null for the native token),
@@ -645,6 +649,27 @@ const LEZ_WALLET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(6
 /// by one, each waited for.
 const UPLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3600);
 
+/// How long `lez_core` may take to prove a transaction and send it: as long as the bridge accepts what is proven
+/// (`MAX_PROVING_SKEW`, an hour from the time the message names).
+const PROVING_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3600);
+
+/// How long `lez_core` may take to read the blocks since it last did, for what private accounts hold.
+const SYNC_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Have the wallet read LEZ up to its last block: what it knows of its private accounts is only what it read.
+fn sync_wallet() -> Result<()> {
+    let lez = &modules().lez_core;
+    let failed = |e| format!("lez_core: {e}");
+    let last = lez.get_current_block_height_with_timeout(LEZ_READ_TIMEOUT).map_err(failed)?;
+    if last <= 0 {
+        return Err("LEZ gave no last block: is the LEZ wallet unlocked and its network reachable?".into());
+    }
+    match lez.sync_to_block_with_timeout(last, SYNC_TIMEOUT).map_err(failed)? {
+        0 => Ok(()),
+        code => Err(format!("the LEZ wallet could not read LEZ up to block {last} (error {code})")),
+    }
+}
+
 /// `lez_core`. Whether a send is allowed and whether LEZ may be read are the
 /// service's (`service::Guarded`).
 struct LezClient;
@@ -681,6 +706,62 @@ impl Lez for LezClient {
             )
             .map_err(|e| format!("lez_core: {e}"))?;
         landed(&r, &watch, |id| self.account(id))
+    }
+
+    fn send_private(&self, tx: &PrivateSend) -> Result<Value> {
+        // A state the wallet has not seen change would be spent twice, and LEZ refuse the proof after minutes.
+        sync_wallet()?;
+        let others = &tx.dependencies;
+        let r = modules()
+            .lez_core
+            .send_generic_private_transaction_with_accounts_with_timeout(
+                &tx.accounts(),
+                tx.root,
+                &tx.message,
+                &tx.program.binary,
+                &private::disclosed(&tx.program.program),
+                &others.iter().map(|g| g.binary.clone()).collect::<Vec<_>>(),
+                &others.iter().map(|g| private::disclosed(&g.program)).collect::<Vec<_>>(),
+                &tx.programs(),
+                "",
+                false,
+                PROVING_TIMEOUT,
+            )
+            .map_err(|e| format!("lez_core: {e}"))?;
+        // No public account signs it, so no nonce says that it landed: `lez_core` waits for the block itself.
+        let none = Watch::before(std::iter::empty::<&str>(), |id| self.account(id))?;
+        let sent = landed(&r, &none, |id| self.account(id))?;
+        // What the account holds now. The transaction is in a block whether or not this works, and the next send
+        // reads it again.
+        if let Err(e) = sync_wallet().and_then(|()| self.persist()) {
+            eprintln!("zxmr_module: after a private transaction: {e}");
+        }
+        Ok(sent)
+    }
+
+    fn private_accounts(&self) -> Result<Vec<String>> {
+        let rows =
+            modules().lez_core.list_accounts_with_timeout(LEZ_WALLET_TIMEOUT).map_err(|e| format!("lez_core: {e}"))?;
+        Ok(private::listed(&rows))
+    }
+
+    fn private_account(&self, id: &str) -> Result<Value> {
+        let r = modules()
+            .lez_core
+            .get_account_private_with_timeout(id, LEZ_READ_TIMEOUT)
+            .map_err(|e| format!("lez_core: {e}"))?;
+        if r.is_empty() {
+            return Ok(Value::Null);
+        }
+        serde_json::from_str(&r).map_err(|e| e.to_string())
+    }
+
+    fn private_balance(&self, id: &str) -> Result<u128> {
+        let r = modules()
+            .lez_core
+            .get_balance_with_timeout(id, false, LEZ_READ_TIMEOUT)
+            .map_err(|e| format!("lez_core: {e}"))?;
+        r.trim().parse().map_err(|_| "the LEZ wallet gave no balance for its private account".to_owned())
     }
 
     fn revert_reason(
@@ -1217,6 +1298,11 @@ impl ZxmrModule for ZxmrModuleImpl {
     fn create_token(&self, market: u64) -> String {
         gate!("create_token");
         self.svc.create_token(market)
+    }
+
+    fn private_holdings(&self) -> String {
+        gate!("private_holdings");
+        self.svc.private_holdings()
     }
 
     fn collateral(&self, market: u64, index: u64, holder: String) -> String {

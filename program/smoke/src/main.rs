@@ -24,6 +24,9 @@
 //!    payer's native balance into the market's native escrow and back out,
 //!    through the native token program (no token or ATA call).
 //!
+//! With `ZXMR_PRIVATE`, a private account then deposits and redeems in market 2
+//! (the `private` module).
+//!
 //! Each message is first run here on records fetched from the sequencer as
 //! the run asks for them (a dry run); it is sent with the records it uses as
 //! claims, their accounts declared, the attestation records a zxmr message
@@ -51,6 +54,7 @@
 //! initializes once).
 
 mod forge;
+mod private;
 mod proven;
 mod setup;
 
@@ -179,7 +183,9 @@ async fn main() -> Result<()> {
     };
     let mut catalog = ProgramCatalog::default();
     if private.is_some() {
-        for (program, bin) in [(zxmr, zxmr_bin), (att, att_bin), (token, token_bin), (ata, ata_bin)] {
+        let feed_bin = feed_bin.as_str();
+        for (program, bin) in [(zxmr, zxmr_bin.as_str()), (att, att_bin), (token, token_bin), (ata, ata_bin), (feed, feed_bin)]
+        {
             let elf = std::fs::read(bin).with_context(|| bin.to_string())?;
             let p = Program::new(Cow::Owned(elf)).map_err(|e| anyhow!("{bin}: {e}"))?;
             catalog = catalog_with(catalog, program, p);
@@ -322,7 +328,7 @@ async fn main() -> Result<()> {
     };
     let one_time_key = Checked::check(std::slice::from_ref(&payment))?.payments[0].paid.one_time_key;
     match private {
-        Some(p) => proven.push(s.execute_private(p, &catalog, "prove deposit (private)", prove, vec![payment]).await?),
+        Some(p) => proven.push(s.execute_private(p, payer, &catalog, "prove deposit (private)", prove, vec![payment]).await?),
         None => _ = s.execute("prove deposit", prove).await?,
     }
     let (key_image, proof) = reserve.key_image_proof(&tx, 0, &mut rng);
@@ -330,7 +336,7 @@ async fn main() -> Result<()> {
     match private {
         Some(p) => {
             let check = CheckRequest::KeyImage { one_time_key, key_image, proof };
-            proven.push(s.execute_private(p, &catalog, "register key image (private)", register, vec![check]).await?)
+            proven.push(s.execute_private(p, payer, &catalog, "register key image (private)", register, vec![check]).await?)
         }
         None => _ = s.execute("register key image", register).await?,
     }
@@ -443,6 +449,19 @@ async fn main() -> Result<()> {
     let withdraw = Instruction::WithdrawCollateral { vault: vault2, amount: withdrawn };
     s.execute("withdraw collateral (native out)", withdraw).await?;
     assert_eq!(s.native_balance(native_escrow).await?, stake2 + collateral2 - withdrawn);
+    if let Some(depositor) = private {
+        let at = private::Setting {
+            market: market2,
+            vault: vault2,
+            next: lapsed2 + 1,
+            terms,
+            reserve: &reserve2,
+            domain: domain2,
+            catalog: &catalog,
+            depositor,
+        };
+        proven.extend(private::run(&mut s, &mut relay, &mut rng, at).await?);
+    }
     println!(
         "ok: market 2's native escrow {} (stake + collateral), payer's native balance {}",
         s.native_balance(native_escrow).await?,
@@ -450,7 +469,7 @@ async fn main() -> Result<()> {
     );
 
     let head = s.att_root().await?;
-    assert_eq!(head.chain.tip.height, devnet::BASE + 735 + 5);
+    assert_eq!(head.chain.tip.height, devnet::BASE + 735 + 5 + if private.is_some() { 2 } else { 0 });
     let m: Market =
         s.record(zxmr, Table::<u64, Market>::stored_key(tags::MARKET, &market)).await?.ok_or(anyhow!("no market"))?;
     assert!(m.approvals.contains(&me));
@@ -668,18 +687,19 @@ impl Smoke {
     /// [`Smoke::execute`] with the proof checks `checks` made by the
     /// wallet's private account `private`'s actor under the bridge, in a
     /// privacy-preserving transaction (`ProveChecks`): the root runs the
-    /// instruction on their results (`ExecuteChecked`). The payer signs as
-    /// the caller; the fee is paid inside the proof.
+    /// instruction on their results (`ExecuteChecked`). `caller` signs as
+    /// the caller, or `private` itself is it; the fee is paid inside the proof.
     async fn execute_private(
         &mut self,
         private: AccountId,
+        caller: AccountId,
         catalog: &ProgramCatalog,
         what: &str,
         ix: Instruction,
         checks: Vec<CheckRequest>,
     ) -> Result<proven::Proven> {
         let now = now_ms()? - LAG;
-        let me = *self.payer.value();
+        let me = *caller.value();
         let checked = Checked::check(&checks).map_err(|e| anyhow!("{what}: {e:?}"))?;
         let (out, claims, attestation) =
             self.dry_run(|s| s.execute_checked(me, now, ix.clone(), checked.clone())).await?;
@@ -687,7 +707,7 @@ impl Smoke {
         let plan = self.tokens.effects(zxmr.value(), &out.effects);
         let root = AccountId::for_public_pda(&zxmr, &PdaSeed::new(state_seed()));
         let mut actors: Vec<(Actor, bool)> =
-            vec![(Actor::new(self.payer, zxmr), true), (Actor::new(root, zxmr), false)];
+            vec![(Actor::new(caller, zxmr), true), (Actor::new(root, zxmr), false)];
         for c in &claims {
             actors.push((claim_actor(zxmr, &c.key), false));
         }
@@ -703,10 +723,12 @@ impl Smoke {
         }
         let mut mentions: Vec<AccountMention> =
             vec![AccountIdentity::PrivateOwned(private).select_program_actor_state(zxmr)];
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = std::collections::BTreeSet::from([Actor::new(private, zxmr)]);
         for (actor, signs) in actors {
             if seen.insert(actor) {
-                let who = if signs {
+                let who = if actor.account_id == private {
+                    AccountIdentity::PrivateOwned(private)
+                } else if signs {
                     AccountIdentity::Public(actor.account_id)
                 } else {
                     AccountIdentity::PublicNoSign(actor.account_id)

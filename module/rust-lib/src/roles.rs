@@ -207,12 +207,15 @@ pub struct Choice {
     #[serde(rename = "ref")]
     pub account_ref: String,
     pub label: String,
+    /// The account is private: what it sends is proven ([`crate::private`]), and its own state is the wallet's to read.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
 }
 
 /// What `choose_account` and `account_change` are given as the account: 64 hex digits or a base58 address (as ever), or the
 /// wallet's entry `{ "ref", "kind", "label"? }` of `lez.accounts.select`. The account (hex), and the wallet's words
-/// for it when it was an entry. An entry is refused unless it is a public account with a CAIP-10 ref in the `lez`
-/// namespace (zXMR signs as public accounts only), with a sentence for the person. Which LEZ network the ref names
+/// for it when it was an entry. An entry is refused, with a sentence for the person, unless it is a public or a private
+/// account with a CAIP-10 ref in the `lez` namespace ([`takes_private`] says which roles a private one may have). Which LEZ network the ref names
 /// (`lez:testnet`, `lez:local`, ...) was matched with the wallet's own by the app; the module keeps the one it is given.
 pub fn read_choice(text: &str) -> Result<(String, Option<Choice>)> {
     let t = text.trim();
@@ -220,18 +223,25 @@ pub fn read_choice(text: &str) -> Result<(String, Option<Choice>)> {
         return Ok((crate::address::hex_of(t)?, None));
     }
     let v: Value = serde_json::from_str(t).map_err(|e| format!("the account the wallet gave: {e}"))?;
-    match v["kind"].as_str() {
-        Some("public") => {}
-        Some("private") => {
-            return Err("That is a private account, and zXMR signs as public accounts only: choose a public one.".into())
-        }
-        _ => return Err("The account the wallet gave is not a public account.".into()),
-    }
+    let private = match v["kind"].as_str() {
+        Some("public") => false,
+        Some("private") => true,
+        _ => return Err("The LEZ wallet did not say whether the account is public or private.".into()),
+    };
     let (chain, id) = crate::address::parse_caip10(v["ref"].as_str().unwrap_or(""), "lez")?;
     let label: String = v["label"].as_str().unwrap_or("").trim().chars().take(128).collect();
     let account = hex::encode(id);
-    Ok((account.clone(), Some(Choice { account, account_ref: crate::address::caip10(&chain, &id), label })))
+    Ok((account.clone(), Some(Choice { account, account_ref: crate::address::caip10(&chain, &id), label, private })))
 }
+
+/// Whether a private account may act in `role` ([`RELAYER`] too): a depositor's may. The other roles send often, or
+/// against deadlines shorter than a proof.
+pub fn takes_private(role: &str) -> bool {
+    role == Role::User.name()
+}
+
+/// Why a private account is refused for a role that takes none.
+pub const NO_PRIVATE: &str = "zXMR can't act from a private account for this yet.";
 
 /// Where a role's account comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -284,10 +294,16 @@ impl Config {
         hash(&hex).map_err(|e| format!("{} account: {e}", role.name()))
     }
 
+    /// Whether `role` acts as a private account.
+    pub fn is_private(&self, role: Role) -> bool {
+        self.choice_of(role.name(), &self.account_hex(role)).is_some_and(|c| c.private)
+    }
+
     /// An account to ask LEZ about, to tell a locked wallet from an empty
     /// answer: the first role's that has one; "" with none.
     pub fn probe_account(&self) -> String {
-        Role::ALL.into_iter().map(|r| self.account_hex(r)).find(|a| !a.is_empty()).unwrap_or_default()
+        let public = Role::ALL.into_iter().filter(|r| !self.is_private(*r));
+        public.map(|r| self.account_hex(r)).find(|a| !a.is_empty()).unwrap_or_default()
     }
 
     /// Each stored account is none or a 32-byte hex.
@@ -313,6 +329,9 @@ impl Config {
             if let Some(c) = self.choice_of(role.name(), &self.account_hex(role)) {
                 entry["ref"] = json!(c.account_ref);
                 entry["label"] = json!(c.label);
+                if c.private {
+                    entry["private"] = json!(true);
+                }
             }
             o.insert(role.name().to_owned(), entry);
         }

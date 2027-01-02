@@ -276,7 +276,8 @@ Page {
                     confirmText: qsTr("Burn and redeem")
                     detail: page.vault ? qsTr("This burns %1 %2 for good. %3 is then asked to pay %1 XMR to %4 within %5; if it doesn't, you can take its collateral instead.")
                                          .arg(Z.xmr(page.amountPico, 12)).arg(page.symbol).arg(page.client.nameOf(page.vault.operator, page.vault.operatorAddress))
-                                         .arg(shortAddress(addressField.text.trim())).arg(Z.duration(page.market ? page.market.params.redemption_period : 0)) : ""
+                                         .arg(shortAddress(addressField.text.trim())).arg(Z.duration(page.market ? page.market.params.redemption_period : 0))
+                                         + page.client.privateNote(qsTr("the amount, the operator, the Monero address")) : ""
                     reason: page.burnReason
                     onConfirmed: {
                         page.busy = true
@@ -351,6 +352,7 @@ Page {
                         busy: liq.sending
                         detail: qsTr("This burns %1 %2 for good and pays you its share of vault %3's collateral, at the vault's rate.")
                                     .arg(Z.xmr(liq.amountPico, 12)).arg(page.symbol).arg(liq.item.vault)
+                                    + page.client.privateNote(qsTr("the amount"))
                         reason: liq.item.redeem.reason !== "" ? liq.item.redeem.reason
                               : liq.amountPico === "" || liq.amountPico === "0" ? qsTr("Enter an amount of %1 to burn.").arg(page.symbol)
                               : liq.item.redeemable !== undefined && Z.num(liq.amountPico) > Z.num(liq.item.redeemable)
@@ -417,7 +419,7 @@ Page {
                         text: stl.item.settle.text
                         confirmText: qsTr("Settle the vault")
                         busy: stl.sending
-                        detail: stl.item.settle.detail
+                        detail: stl.item.settle.detail + page.client.privateNote(qsTr("the vault"))
                         reason: stl.item.settle.reason
                         onConfirmed: {
                             stl.sending = true
@@ -497,6 +499,7 @@ Page {
                         client: page.client
                         confirmText: qsTr("Take the collateral")
                         detail: qsTr("You are paid from the operator's collateral instead of in XMR, and the redemption ends there. Your node asks LEZ for it, signed by %1.").arg(page.client.nameOf(page.client.userAccount))
+                                + page.client.privateNote(qsTr("the amount"))
                         spend: [{ spend: "claim_redemption_default" }]
                         reason: page.busy ? qsTr("Waiting for LEZ…") : ""
                         onConfirmed: {

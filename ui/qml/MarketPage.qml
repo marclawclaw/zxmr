@@ -241,7 +241,8 @@ Page {
                 confirmText: qsTr("Lock the bond and reserve")
                 reason: page.reserveReason
                 detail: page.quote ? qsTr("Your bond of %1 is locked now, out of %2, and your node sends the request to LEZ, signed by that account.")
-                    .arg(page.client.collateral(page.market, page.vault.collateral_index, page.quote.bond)).arg(page.client.nameOf(page.client.userAccount)) : ""
+                    .arg(page.client.collateral(page.market, page.vault.collateral_index, page.quote.bond)).arg(page.client.nameOf(page.client.userAccount))
+                    + page.client.privateNote(qsTr("the amount, the bond, the operator")) : ""
                 spend: [{ spend: "request_deposit" }]
                 onConfirmed: {
                     page.sending = true

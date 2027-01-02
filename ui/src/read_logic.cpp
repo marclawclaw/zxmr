@@ -43,6 +43,7 @@ Step describe(const QString &module, const QString &method)
         {"zxmr_module", "state", "state", "the bridge program on LEZ"},
         {"zxmr_module", "records", "records", "the bridge's records on LEZ"},
         {"zxmr_module", "token", "markets", "markets"},
+        {"zxmr_module", "private_holdings", "markets", "what your private accounts hold"},
         {"zxmr_module", "collateral", "collaterals", "collateral balances"},
         {"zxmr_module", "oracle_status", "oracle", "the price feeds on LEZ"},
         {"zxmr_module", "wallet_automation", "automation", "your reserve wallet's automation"},
