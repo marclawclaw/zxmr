@@ -141,6 +141,17 @@ pub fn plain(error: &str) -> String {
     Unsent::read(error).map_or_else(|| error.to_owned(), |u| u.plain())
 }
 
+/// The error `e` of the transaction `i` (from 0) of the `n` that one action sends, with which of them it is: those
+/// before it went through.
+pub fn one_of(i: usize, n: usize, e: &str) -> String {
+    let which = format!("Transaction {} of {n}", i + 1);
+    match e.strip_prefix("refused: ") {
+        Some(why) => format!("{which} was refused: {why}"),
+        None if Unsent::read(e).is_some() => format!("{which} was not sent: {e}"),
+        None => format!("{which}: {e}"),
+    }
+}
+
 /// Whether the wallet refused a send because its simulation failed: nothing was sent and nothing was paid.
 pub fn would_fail(error: &str) -> bool {
     let raw = error.split_once(TECHNICAL).map_or(error, |(_, technical)| technical);
@@ -162,6 +173,21 @@ mod tests {
         assert!(!said.plain().contains("FFI") || code == "7", "{said}");
         assert!(said.technical.contains(&raw), "{said}");
         said
+    }
+
+    #[test]
+    fn one_transaction_of_several_says_which() {
+        assert_eq!(
+            one_of(0, 3, "refused: The fee is too high."),
+            "Transaction 1 of 3 was refused: The fee is too high."
+        );
+        let short = one_of(1, 3, &Unsent::not_enough("Account ab holds 0 LGO.", "wallet FFI error 21").to_string());
+        assert_eq!(
+            plain(&short),
+            "Transaction 2 of 3 was not sent: Not enough LGO. Account ab holds 0 LGO. This transaction was not sent and \
+             cost nothing."
+        );
+        assert_eq!(one_of(2, 3, "LEZ did not answer"), "Transaction 3 of 3: LEZ did not answer");
     }
 
     #[test]

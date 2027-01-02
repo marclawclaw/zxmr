@@ -2082,7 +2082,7 @@ impl<B: Backends> Service<B> {
             let mut returned = Vec::with_capacity(n);
             for (i, ix) in steps.iter().enumerate() {
                 p.stage(&format!("Transaction {} of {n}", i + 1));
-                returned.push(z.submit(ix).map_err(|e| format!("step {i}: {e}"))?);
+                returned.push(z.submit(ix).map_err(|e| unsent::one_of(i, n, &e))?);
             }
             to_value(Ok(returned))
         })
