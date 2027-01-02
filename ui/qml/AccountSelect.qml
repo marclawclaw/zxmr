@@ -394,7 +394,7 @@ Item {
                 color: Theme.palette.textSecondary
                 wrapMode: Text.Wrap
             }
-            // What the wallet named that zXMR does not use (a private account: zXMR signs as public accounts only).
+            // What the wallet named that zXMR does not use (a private account: zXMR uses public accounts only).
             LogosText {
                 objectName: "selectNote"
                 Layout.fillWidth: true

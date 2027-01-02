@@ -295,9 +295,9 @@ Item {
             // The feeds (each collateral's price), then each market's token.
             compare(calls.slice(7, 12).sort(), ["oracle_status", "token 1 ", "token 5 ", "token 6 ", "token 8 "])
             // Then each listed collateral as the operator's account holds it (named, not left to the default), and
-            // the reserve wallet's access, which an account without a vault reads after its load.
+            // the reserve wallet's access, which an account without a vault reads after its load, and what was sent.
             compare(calls.slice(12).sort(), ["collateral 1 0 %1", "collateral 1 1 %1", "collateral 5 0 %1",
-                                             "collateral 6 0 %1", "collateral 8 0 %1", "wallet_automation"].map(s => s.replace("%1", "%2")).map(s => s.replace("%2", "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0")))
+                                             "collateral 6 0 %1", "collateral 8 0 %1", "sends", "wallet_automation"].map(s => s.replace("%1", "%2")).map(s => s.replace("%2", "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0")))
             compare(c.attestationProgram, "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2")
             compare(c.attestation.chain.tip.height, 3412086)
             compare(c.tokenOfMarket(1).definition, "5f238b312814571bd90648320265180153341962aeea2fec41ac4148c2e4767a")
@@ -411,6 +411,162 @@ Item {
             compare(findChild(ids, "holdingField").value, "no account selected")
             compare(findChild(tokens, "marketBalance0").value, "—")
             tokens.destroy()
+            wait(0)
+        }
+
+        // Use · zXMR Balances, Send: who to send to is picked in the LEZ wallet or pasted, never preselected; the page
+        // confirms the module's words and sends what it showed.
+        function sendPage(change) {
+            const f = top.loadFixture()
+            f.calls.sends = []
+            f.walletApp.accountSelectProvider = { state: "ok", via: "wallet", account: "73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720", label: "Oracle" }
+            if (change) change(f)
+            const c = createTemporaryObject(clientComponent, top, { fixture: f })
+            c.refresh()
+            tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
+            return createTemporaryObject(tokensPageComponent, top, { client: c, width: 1280, height: 1400 })
+        }
+        function openSend(page) {
+            const send = findChild(page, "sendFrom0")
+            verify(send.enabled)
+            send.clicked()
+            const card = findChild(page, "sendCard")
+            verify(card.visible)
+            tryVerify(() => card.settled && card.plan !== null, 5000)
+            return card
+        }
+
+        function test_send_to_a_recipient_picked_in_the_wallet() {
+            const page = sendPage(f => {
+                f.calls.jobs = { send_zxmr: [{ state: "running", text: "Sending zXMR-1: waiting for its block" },
+                                             { state: "done", text: "Done", sent: "Included in LEZ block 12, fee 0.0004 LGO", result: { id: 1 } }] }
+            })
+            const card = openSend(page), c = page.client
+            c.jobPollMs = 20
+            compare(card.picked, null)
+            const button = findChild(card, "sendZxmr")
+            compare(button.reason, "Choose who to send it to.")
+            findChild(card, "chooseRecipient").clicked()
+            // The pick counts even if it is made while another page shows.
+            page.visible = false
+            tryVerify(() => card.picked !== null, 5000)
+            page.visible = true
+            tryVerify(() => card.settled, 5000)
+            verify(findChild(card, "sendRecipient").text.startsWith("Oracle · "), findChild(card, "sendRecipient").text)
+            compare(button.reason, "Enter an amount of zXMR-1.")
+            // Nothing acts as the account picked: no role's check, no change.
+            compare(c.roleChange, null)
+            findChild(card, "sendMax").clicked()
+            compare(findChild(card, "sendAmount").text, "4.75")
+            findChild(card, "sendAmount").text = "9"
+            tryCompare(button, "reason", "You hold 4.75 zXMR-1, less than that.", 5000)
+            findChild(card, "sendAmount").text = "0.05"
+            tryCompare(button, "reason", "", 5000)
+            verify(button.detail.startsWith("Send 0.05 zXMR-1 to Oracle ("), button.detail)
+            verify(button.detail.includes("picked in your LEZ wallet") && button.detail.includes("Public: anyone can see"))
+            const asked = []
+            c.calling.connect((method, args) => { if (method === "send_zxmr") asked.push(JSON.parse(args[0])) })
+            top.confirmClick(card, "sendZxmr")
+            tryVerify(() => card.done !== "", 5000)
+            compare(asked.length, 1)
+            compare([asked[0].from, asked[0].amount, asked[0].toLabel, asked[0].toVia], [card.plan.from || c.userAccount, "0.05", "Oracle", "wallet"])
+            compare(findChild(card, "sendDone").text, "Sent. Included in LEZ block 12, fee 0.0004 LGO.")
+            // The next send starts with nobody chosen.
+            compare(card.picked, null)
+            findChild(card, "sendAmount").text = "9"
+            compare(card.done, "")
+            page.destroy()
+            wait(0)
+        }
+
+        function test_send_to_a_pasted_address() {
+            const page = sendPage()
+            const card = openSend(page), button = findChild(card, "sendZxmr")
+            findChild(card, "sendTo").text = "nope"
+            tryVerify(() => findChild(card, "sendToError").text.startsWith("That is not an address"), 5000)
+            verify(button.reason !== "")
+            findChild(card, "sendTo").text = "H9ceCyJSLGz9LdnJFPxbYDTKLxH6yC5yYXHpvqiBZd5x"
+            mouseClick(findChild(card, "sendAmount"))
+            for (const key of "0.05") keyClick(key)
+            compare(findChild(card, "sendAmount").text, "0.05")
+            tryCompare(button, "reason", "", 5000)
+            verify(button.detail.includes("Recipient typed") && button.detail.includes("creates its holding account")
+                   && button.detail.includes("LEZ has nothing at this address yet"), button.detail)
+            // Picking in the wallet replaces what was pasted.
+            findChild(card, "chooseRecipient").clicked()
+            tryVerify(() => card.picked !== null, 5000)
+            compare(findChild(card, "sendTo").text, "")
+            page.destroy()
+            wait(0)
+        }
+
+        function test_a_send_that_fails_says_why_and_keeps_the_form() {
+            const page = sendPage(f => { f.calls.jobs = { send_zxmr: [{ state: "failed", error: "Not enough LGO. This transaction was not sent and cost nothing." }] } })
+            const card = openSend(page)
+            page.client.jobPollMs = 20
+            findChild(card, "chooseRecipient").clicked()
+            findChild(card, "sendAmount").text = "0.05"
+            tryCompare(findChild(card, "sendZxmr"), "reason", "", 5000)
+            top.confirmClick(card, "sendZxmr")
+            tryVerify(() => findChild(card, "sendError").text.startsWith("Not enough LGO"), 5000)
+            compare(findChild(card, "sendAmount").text, "0.05")
+            verify(card.picked !== null)
+            // Closed, it forgets: the next one starts with nobody chosen.
+            findChild(card, "sendClose").clicked()
+            verify(!card.visible)
+            openSend(page)
+            compare([card.picked, findChild(card, "sendAmount").text, findChild(card, "sendError").text], [null, "", ""])
+            page.destroy()
+            wait(0)
+        }
+
+        // LEZ may have it: what was sent must not be one click from being sent again.
+        function test_a_send_that_may_have_gone_out_empties_the_form() {
+            const page = sendPage(f => { f.calls.jobs = { send_zxmr: [{ state: "failed", unsure: true, error: "Sent, but not included in time." }] } })
+            const card = openSend(page)
+            page.client.jobPollMs = 20
+            findChild(card, "chooseRecipient").clicked()
+            findChild(card, "sendAmount").text = "0.05"
+            tryCompare(findChild(card, "sendZxmr"), "reason", "", 5000)
+            top.confirmClick(card, "sendZxmr")
+            tryCompare(findChild(card, "sendError"), "text", "Sent, but not included in time.", 5000)
+            compare([card.picked, findChild(card, "sendAmount").text], [null, ""])
+            page.destroy()
+            wait(0)
+        }
+
+        // The markets are read again all the time, as new objects: what was typed, and a review that is open, stay.
+        function test_a_new_read_of_the_markets_leaves_the_send_alone() {
+            const page = sendPage()
+            const card = openSend(page), c = page.client, button = findChild(card, "sendZxmr")
+            findChild(card, "chooseRecipient").clicked()
+            findChild(card, "sendAmount").text = "0.05"
+            tryCompare(button, "reason", "", 5000)
+            const reasons = []
+            button.reasonChanged.connect(() => reasons.push(button.reason))
+            c.markets = JSON.parse(JSON.stringify(c.markets)).map(m => Object.assign(m, { supply: "1" }))
+            c.refreshedAt = c.refreshedAt + 1
+            wait(400)
+            compare(findChild(card, "sendAmount").text, "0.05")
+            verify(card.picked !== null)
+            compare(reasons, [])
+            page.destroy()
+            wait(0)
+        }
+
+        function test_send_is_greyed_with_why_and_what_was_sent_is_listed() {
+            const page = sendPage(f => {
+                f.calls.token["1"].balance = "0"
+                f.calls.sends = [{ id: 1, market: 1, outcome: "unknown", title: "May have been sent: 0.05 zXMR-1 to Oracle", detail: "Check your balance", when: "2026-12-15 11:00 UTC" }]
+            })
+            verify(!findChild(page, "sendFrom0").enabled)
+            compare(findChild(page, "marketBalance0").caption, "Nothing to send.")
+            tryCompare(findChild(page, "sendActivity"), "visible", true, 5000)
+            compare(findChild(findChild(page, "sendActivity"), "sentTitle").text, "May have been sent: 0.05 zXMR-1 to Oracle")
+            const none = sendPage(f => { f.calls.get_config.accounts.user = "" })
+            compare(findChild(none, "marketBalance0").caption, "Select an account to send.")
+            page.destroy()
+            none.destroy()
             wait(0)
         }
 
@@ -1595,7 +1751,7 @@ Item {
             const entry = { ref: "lez:regtest:" + b58b, kind: "public", label: "Curator" }
             f.walletApp.accountSelectProvider = { state: "ok", via: "wallet", account: acct1, ref: entry.ref, kind: "public", label: "Curator",
                                                   entry: entry, accounts: [Object.assign({ short: short1 }, entry)], error: "",
-                                                  note: "zXMR signs as public accounts only: 1 private account(s) the wallet named were ignored." }
+                                                  note: "zXMR uses public accounts only: 1 private account(s) the wallet named were ignored." }
             f.calls.account_change = { curator: { warnings: ["Something stays behind."] } }
             const view = loaded(f)
             view.show("curate")

@@ -708,7 +708,7 @@ QtObject {
     // zxmr_module runs its calls that send to LEZ or build a proof (submit,
     // register_vault, prove_deposit, register_deposit_key_image,
     // register_handover_key_image, justify_spend, report_spend, initialize,
-    // create_token, feed_create, feed_post, forge_header) as background jobs,
+    // create_token, feed_create, feed_post, forge_header, send_zxmr) as background jobs,
     // one after the other, so a long one holds nothing else back. Each answers
     // at once `{ ok: true, result: job }`, job being `{ job (a number), kind,
     // label, state ("queued" | "running" | "done" | "failed"), text (a sentence
@@ -785,7 +785,7 @@ QtObject {
         // A job read: over (done, failed) or to be asked again.
         const settle = function (job) {
             if (job.state === "done") end(null, job.result === undefined ? null : job.result, job)
-            else if (job.state === "failed") end(job.error ? String(job.error) : qsTr("It failed."), null)
+            else if (job.state === "failed") end(job.error ? String(job.error) : qsTr("It failed."), null, job)
             else { say(job); poll(job.job) }
         }
         const poll = function (id) {
@@ -853,7 +853,7 @@ QtObject {
             return v && v.error !== undefined && Object.keys(v).length === 1 ? [v.error, null] : [null, v]
         }
         if (method === "role_accounts" || method === "account_change" || method === "choose_account") return roleFixtureReply(method, args)
-        if (method.indexOf("curate_") === 0 || method === "operate_view" || method === "use_view" || method === "overview" || method === "address_of") return curateFixtureReply(method, args)
+        if (method.indexOf("curate_") === 0 || method === "operate_view" || method === "use_view" || method === "overview" || method === "address_of" || method === "send_plan") return curateFixtureReply(method, args)
         if (method.indexOf("headers_") === 0) return headersFixtureReply(method, args)
         const calls = fixture.calls || {}
         // A job a fixture scripts (`calls.jobs[method]`, the replies job_status gives in turn).
@@ -2168,6 +2168,37 @@ QtObject {
                 else refresh()
             })
         })
+    }
+
+    // ── Sending zXMR ────────────────────────────────────────────────────
+
+    // Choosing who to send to goes through the same selection as a role's account, under a name that is no role's:
+    // nothing signs as the one picked, so none of account_change's checks follow.
+    readonly property var recipientPick: accountSelect && accountSelect.role === "recipient" ? accountSelect : null
+    function chooseRecipient() {
+        if (backend && backendReady) backend.selectAccount("recipient", config.network || "")
+    }
+    function endRecipient() {
+        if (recipientPick !== null && recipientPick.state !== "cancelled" && backend && backendReady) backend.cancelAccountSelect()
+    }
+
+    // The sends the depositor's account made from this node (zxmr_module's `sends`), newest first.
+    property var sends: []
+    function readSends() {
+        if (!configured) { client.sends = []; return }
+        call("sends", [], function (err, list) {
+            if (!err && JSON.stringify(list || []) !== JSON.stringify(client.sends)) client.sends = list || []
+        })
+    }
+    onRefreshedAtChanged: readSends()
+
+    // `done(error, job)`, `progress(text)` as callJob's; no job with an error when nobody knows how it ended.
+    function sendZxmr(request, done, progress) {
+        callJob("send_zxmr", [JSON.stringify(request)], function (err, result, job) {
+            readSends()
+            if (!err) refresh()
+            done(err, job)
+        }, function (text) { readSends(); progress(text) })
     }
 
     // `ix` is an Instruction as JSON; `raw` names its fields that are

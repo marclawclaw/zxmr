@@ -49,7 +49,7 @@ check() { # check <what> <json> <python condition on r>
 # The calls that send are jobs (module/README.md, "Calls never block each
 # other"): they answer at once with the job, which is followed here with
 # job_status to its end, and the result is what the call returns.
-ZXMR_JOB_CALLS=" submit register_vault prove_deposit register_deposit_key_image register_handover_key_image justify_spend report_spend initialize create_token feed_create feed_post forge_header "
+ZXMR_JOB_CALLS=" submit register_vault prove_deposit register_deposit_key_image register_handover_key_image justify_spend report_spend initialize create_token feed_create feed_post forge_header send_zxmr "
 zxmr() {
   local started
   started=$(CALL_TIMEOUT=${CALL_TIMEOUT:-300000} call zxmr_module "$@")

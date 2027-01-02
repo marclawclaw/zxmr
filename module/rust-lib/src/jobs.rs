@@ -170,12 +170,19 @@ impl Progress {
         self.with(|j| j.unsure = true);
     }
 
-    fn with(&self, f: impl FnOnce(&mut Job)) {
-        if let Some((shared, id)) = &self.at {
-            if let Some(job) = shared.lock().jobs.get_mut(id) {
-                f(job);
-            }
-        }
+    /// Whether [`Progress::unsure`] was said.
+    pub fn is_unsure(&self) -> bool {
+        self.with(|j| j.unsure).unwrap_or(false)
+    }
+
+    /// The transactions that are in blocks.
+    pub fn txs(&self) -> Vec<Tx> {
+        self.with(|j| j.txs.clone()).unwrap_or_default()
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut Job) -> T) -> Option<T> {
+        let (shared, id) = self.at.as_ref()?;
+        shared.lock().jobs.get_mut(id).map(f)
     }
 }
 

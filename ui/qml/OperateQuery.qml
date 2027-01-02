@@ -20,6 +20,10 @@ QtObject {
     // Quietly: `pending` stays false, and an answer that fails leaves the last one.
     property bool followsClock: false
 
+    // Asked again quietly when the records or the context change: `pending` is for a new `request` only, so that a
+    // review which is open stays open while nothing it says changes.
+    property bool quietly: false
+
     property var result: null
     property bool pending: false
     property string error: ""
@@ -29,11 +33,16 @@ QtObject {
 
     readonly property Connections watch: Connections {
         target: query.client
-        function onCurateEnvChanged() { query.again() }
-        function onRefreshedAtChanged() { query.again() }
+        function onCurateEnvChanged() { query.changed() }
+        function onRefreshedAtChanged() { query.changed() }
         function onNowChanged() { if (query.followsClock && !query.waiting) Qt.callLater(query.ask) }
     }
     onRequestChanged: again()
+
+    function changed() {
+        if (quietly && !pending) Qt.callLater(ask)
+        else again()
+    }
 
     function again() {
         asked++

@@ -120,6 +120,8 @@ QString chain(const QString &network)
 
 QString intent() { return QStringLiteral("lez.accounts.select"); }
 
+QString recipientRole() { return QStringLiteral("recipient"); }
+
 QJsonObject request(const QString &network)
 {
     return QJsonObject{{QStringLiteral("schema"), QStringLiteral("lez.accounts.v1")},
@@ -131,7 +133,9 @@ QJsonObject request(const QString &network)
 QJsonObject params(const QString &role, const QString &network)
 {
     // At most 256 characters, in the requester's words.
-    const QString purpose = QObject::tr("Choose the LEZ account the %1 acts as in zXMR: it signs and pays for what the %1 does.").arg(role);
+    const QString purpose = role == recipientRole()
+        ? QObject::tr("Choose the LEZ account to send zXMR to.")
+        : QObject::tr("Choose the LEZ account the %1 acts as in zXMR: it signs and pays for what the %1 does.").arg(role);
     return QJsonObject{{QStringLiteral("purpose"), purpose.left(256)}, {QStringLiteral("effect"), request(network)}};
 }
 
@@ -259,9 +263,9 @@ Receipt readReceipt(const QString &network, const QJsonObject &data, bool one, b
         r.accounts.append(read);
     }
     if (privates > 0)
-        r.note = QObject::tr("zXMR signs as public accounts only: %n private account(s) the wallet named were ignored.", nullptr, privates);
+        r.note = QObject::tr("zXMR uses public accounts only: %n private account(s) the wallet named were ignored.", nullptr, privates);
     if (r.accounts.isEmpty())
-        return refuse(privates > 0 ? QObject::tr("The wallet named only private accounts, and zXMR signs as public accounts only: choose a public one.")
+        return refuse(privates > 0 ? QObject::tr("The wallet named only private accounts, and zXMR uses public accounts only: choose a public one.")
                                    : QObject::tr("The wallet named no account."));
     if (one && r.accounts.size() > 1)
         return refuse(QObject::tr("One account was asked for and the wallet named %1: zXMR cannot tell which the person chose, so it takes none.").arg(r.accounts.size()));

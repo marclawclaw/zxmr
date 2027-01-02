@@ -38,6 +38,7 @@ use crate::{
     deploy::{self, Program},
     forge::{NodeBlock, RelaySetup},
     roles::{self, Role},
+    sends::{self, Journal, Request},
     signer,
     spending::{self, Cost, FeeState},
     unsent::{self, Payer, Unsent, REFUSED},
@@ -366,6 +367,8 @@ struct Shared {
     check: Mutex<Option<ProgramCheck>>,
     deploys: Mutex<DeployState>,
     records: Mutex<RecordsCache>,
+    /// What this node sent of the markets' tokens (`sends.json`).
+    sends: Mutex<Journal>,
     jobs: Jobs,
     /// The worker of the oracle and the key images runs.
     worker: AtomicBool,
@@ -423,6 +426,17 @@ fn read_saved_config(path: &std::path::Path) -> (Config, Option<String>) {
     }
 }
 
+/// Where an unreadable file is kept: `.unreadable`, `.unreadable.1`, ... so that none overwrites another.
+pub(crate) fn spare_name(path: &std::path::Path) -> PathBuf {
+    let name = path.file_name().map_or_else(String::new, |f| f.to_string_lossy().into_owned());
+    (0u32..)
+        .map(|n| {
+            path.with_file_name(if n == 0 { format!("{name}.unreadable") } else { format!("{name}.unreadable.{n}") })
+        })
+        .find(|k| !k.exists())
+        .expect("a free name")
+}
+
 fn unreadable(path: &std::path::Path, why: &str) -> String {
     format!(
         "The saved settings ({}) could not be read: {why}. The file is kept as it is. Nothing is signed or sent until you save the settings again (Settings); the accounts chosen for the roles are in that file.",
@@ -432,7 +446,7 @@ fn unreadable(path: &std::path::Path, why: &str) -> String {
 
 /// Write `text` to `path` whole: to a file beside it, synced, then renamed over it, so a crash leaves
 /// the old file or the new one.
-fn write_atomically(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_atomically(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     let tmp = path.with_extension("json.tmp");
     let mut f = std::fs::File::create(&tmp)?;
@@ -543,6 +557,7 @@ impl<B: Backends> Service<B> {
                 check: Mutex::new(None),
                 deploys: Mutex::new(DeployState::default()),
                 records: Mutex::new(RecordsCache::default()),
+                sends: Mutex::new(Journal::default()),
                 jobs: Jobs::new(),
                 worker: AtomicBool::new(false),
                 aside: Mutex::new(None),
@@ -571,6 +586,7 @@ impl<B: Backends> Service<B> {
             }
             d.path = Some(deploys);
         }
+        *locked(&self.s.sends) = Journal::open(dir.join("sends.json"));
         // Testnet only: the oracle posts prices by itself while `oracle.auto` is on.
         if config.oracle.auto {
             eprintln!(
@@ -736,18 +752,7 @@ impl<B: Backends> Service<B> {
         let config = f(&held, self.s.jobs.busy())?;
         if let Some(path) = locked(&self.s.path).as_ref() {
             if locked(&self.s.problem).is_some() {
-                // Every unreadable file is kept, none overwrites another: `.unreadable`, `.unreadable.1`, ...
-                let kept = (0u32..)
-                    .map(|n| {
-                        let name = path.file_name().map_or_else(String::new, |f| f.to_string_lossy().into_owned());
-                        path.with_file_name(if n == 0 {
-                            format!("{name}.unreadable")
-                        } else {
-                            format!("{name}.unreadable.{n}")
-                        })
-                    })
-                    .find(|k| !k.exists())
-                    .expect("a free name");
+                let kept = spare_name(path);
                 if path.exists() {
                     std::fs::copy(path, &kept)
                         .map_err(|e| format!("cannot keep the unreadable config as {}: {e}", kept.display()))?;
@@ -1224,6 +1229,43 @@ impl<B: Backends> Service<B> {
     /// What the sends `request_json` lists cost at LEZ's fees now ([`spending::answer`]).
     pub fn spend_estimate(&self, request_json: String) -> String {
         reply_value(spending::answer(&request_json, || self.lez_for(None, &Progress::none()).fee_state()))
+    }
+
+    // -- sending a market's zXMR ------------------------------------------------------
+
+    /// What a send would do ([`sends::plan`]). `env_json` is the context every page's question carries; the
+    /// request holds the names a send says.
+    pub fn send_plan(&self, request_json: String, _env_json: String) -> String {
+        reply(Request::parse(&request_json).and_then(|r| {
+            let z = self.reader();
+            Ok(sends::plan(&r, &sends::read(&z, &r)?))
+        }))
+    }
+
+    pub fn send_zxmr(&self, request_json: String) -> String {
+        let r = match Request::parse(&request_json) {
+            Ok(r) => r,
+            Err(e) => return err(e),
+        };
+        self.job("send_zxmr", &format!("Sending {}", sends::symbol(r.market)), move |s, p| {
+            let z = s.zxmr(None, p);
+            // Read again: the page's plan is as old as its last answer.
+            let plan = sends::plan(&r, &sends::read(&z, &r)?);
+            if !plan.reason.is_empty() {
+                return Err(format!("Nothing was sent. {}", plan.reason));
+            }
+            p.sending();
+            let id = locked(&s.s.sends).begin(&z.config.program_id, &r, &plan, now_ms());
+            let sent = sends::send(&z, r.market, &plan, p);
+            locked(&s.s.sends).end(id, &p.txs(), sent.as_ref().err());
+            sent.map(|()| json!({ "id": id })).map_err(|stopped| stopped.why)
+        })
+    }
+
+    /// The sends the depositor's account made from this node, newest first ([`Journal::view`]).
+    pub fn sends(&self) -> String {
+        let config = self.config();
+        ok(locked(&self.s.sends).view(&config.program_id, &config.account_hex(Role::User)))
     }
 
     // -- the operator's logic -----------------------------------------------------

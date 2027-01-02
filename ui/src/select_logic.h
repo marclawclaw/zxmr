@@ -36,6 +36,10 @@ namespace zxmrselect {
 // The intent.
 QString intent();
 
+// The name a selection of who to send to has in place of a role's: nothing signs as the account picked, and it may be
+// someone else's.
+QString recipientRole();
+
 // The LEZ network the wallet is on, named as the LEZ App names it (its metadata.json's lez_networks and
 // LEZWalletBackend::setSequencerAddr): `sequencerAddr` (lez_core's get_sequencer_addr, trailing slashes
 // ignored) is testnet's or devnet's sequencer, else "local" for http://127.0.0.1:3040, else "custom". When it
@@ -49,7 +53,8 @@ QString chain(const QString &network);
 QJsonObject request(const QString &network);
 
 // The intent's params: the envelope of ACTION-INTENTS with `purpose` (the requester's words, at most 256
-// characters) and the effect. `role` is curator, operator, oracle, user or relayer.
+// characters) and the effect. `role` is curator, operator, oracle, user or relayer, or
+// recipientRole().
 QJsonObject params(const QString &role, const QString &network);
 
 // Whether the intent's answer says that nothing provides it: `unavailable`, or `not_declared` (this build

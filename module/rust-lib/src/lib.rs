@@ -70,6 +70,7 @@ pub mod oracle;
 pub mod overview;
 pub mod refusal;
 pub mod roles;
+pub mod sends;
 pub mod service;
 pub mod signer;
 pub mod spending;
