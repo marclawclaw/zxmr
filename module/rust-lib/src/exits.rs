@@ -422,7 +422,9 @@ pub fn liquidations(records: &Records, env: &Env) -> Value {
 /// paid to one cannot be proven before.
 pub fn all_payouts(records: &Records, env: &Env) -> Value {
     let liquidated = records.vaults.iter().filter(|v| liquidation(v).is_some());
-    Value::Object(liquidated.filter_map(|v| Some((v.id.to_string(), payouts(records.market(v.market)?, v, env.now)))).collect())
+    Value::Object(
+        liquidated.filter_map(|v| Some((v.id.to_string(), payouts(records.market(v.market)?, v, env.now)))).collect(),
+    )
 }
 
 #[cfg(test)]
