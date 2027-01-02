@@ -1,5 +1,7 @@
 #include "pay_logic.h"
 
+#include "time_logic.h"
+
 #include <QRegularExpression>
 #include <QStringList>
 
@@ -39,33 +41,49 @@ bool isTxKey(const QString &key) {
     return !key.isEmpty() && key.size() % 64 == 0 && hex.match(key).hasMatch();
 }
 
-WalletChoice chooseWallet(const QJsonObject &status, const QJsonObject &wallets, const QString &network,
-                          const QString &preferred) {
-    if (status.isEmpty() || status.value(QStringLiteral("ok")).toBool(true) == false)
-        return {WalletChoice::Unavailable, {},
-                status.value(QStringLiteral("error")).toString(QStringLiteral("phi_monero_wallet_backend did not answer"))};
-    const QString state = status.value(QStringLiteral("state")).toString();
-    const QString open = status.value(QStringLiteral("wallet")).toString();
-    if (state == QStringLiteral("ready") || state == QStringLiteral("syncing")) {
-        const QString on = status.value(QStringLiteral("network")).toString();
-        if (!on.isEmpty() && on != network)
-            return {WalletChoice::WrongNetwork, open,
-                    QStringLiteral("the open wallet, %1, is on %2; this bridge is on %3").arg(open, on, network)};
-        return {WalletChoice::Ready, open, {}};
+QJsonObject payWallets(const QJsonObject &reserves, const QString &reserve, bool openOnDuty, const QString &last)
+{
+    const QString open = reserves.value(QStringLiteral("open")).toString();
+    QJsonArray out;
+    for (const QJsonValue &v : reserves.value(QStringLiteral("wallets")).toArray()) {
+        const QJsonObject w = v.toObject();
+        const QString name = w.value(QStringLiteral("name")).toString();
+        const bool isOpen = w.value(QStringLiteral("open")).toBool();
+        QString opening;
+        if (!isOpen && !open.isEmpty())
+            opening = openOnDuty ? QStringLiteral("Opening %1 closes %2; the vault's duties wait until you reopen it.").arg(name, open)
+                                 : QStringLiteral("Opening %1 closes %2.").arg(name, open);
+        const bool own = !reserve.isEmpty() && w.value(QStringLiteral("address")).toString() == reserve;
+        out.append(QJsonObject{
+            {QStringLiteral("name"), name},
+            {QStringLiteral("label"), w.value(QStringLiteral("label"))},
+            {QStringLiteral("open"), isOpen},
+            {QStringLiteral("last"), !last.isEmpty() && name == last},
+            {QStringLiteral("reason"), own ? QStringLiteral("This is the vault's reserve: paying from it to itself does nothing.") : QString()},
+            {QStringLiteral("opening"), opening},
+            {QStringLiteral("closes"), isOpen ? QString() : open},
+        });
     }
-    // None open: the one on this network, if there is exactly one (or the one picked before).
-    QStringList onNetwork;
+    return {{QStringLiteral("state"), reserves.value(QStringLiteral("state"))},
+            {QStringLiteral("error"), reserves.value(QStringLiteral("error"))},
+            {QStringLiteral("wallets"), out}};
+}
+
+WalletChoice chooseWallet(const QJsonObject &wallets, const QString &wallet)
+{
+    if (wallets.value(QStringLiteral("state")).toString() != QStringLiteral("ok"))
+        return {WalletChoice::Refused, QStringLiteral("the Monero wallet did not answer (%1): is the Monero wallet app installed?")
+                                           .arg(wallets.value(QStringLiteral("error")).toString())};
     for (const QJsonValue &v : wallets.value(QStringLiteral("wallets")).toArray()) {
         const QJsonObject w = v.toObject();
-        if (w.value(QStringLiteral("network")).toString() != network) continue;
-        if (w.value(QStringLiteral("viewOnly")).toBool()) continue;
-        onNetwork << w.value(QStringLiteral("name")).toString();
+        if (wallet.isEmpty() || w.value(QStringLiteral("name")).toString() != wallet) continue;
+        const QString reason = w.value(QStringLiteral("reason")).toString();
+        if (!reason.isEmpty()) return {WalletChoice::Refused, reason};
+        if (w.value(QStringLiteral("open")).toBool()) return {WalletChoice::Ready, {}};
+        return {w.value(QStringLiteral("closes")).toString().isEmpty() ? WalletChoice::Unlock : WalletChoice::Switch, {}};
     }
-    if (!preferred.isEmpty() && onNetwork.contains(preferred)) return {WalletChoice::Unlock, preferred, {}};
-    if (onNetwork.size() == 1) return {WalletChoice::Unlock, onNetwork.first(), {}};
-    return {WalletChoice::Manage, {},
-            onNetwork.isEmpty() ? QStringLiteral("no %1 wallet that can spend in the Monero wallet app").arg(network)
-                                : QStringLiteral("%1 %2 wallets to choose from").arg(onNetwork.size()).arg(network)};
+    return {WalletChoice::Refused, wallet.isEmpty() ? QStringLiteral("no wallet was chosen")
+                                                    : QStringLiteral("the Monero wallet app no longer has %1").arg(wallet)};
 }
 
 ReviewOutcome afterReview(bool ok, const QJsonValue &txids, const QString &error, const QJsonObject &sendStatus) {
@@ -99,21 +117,143 @@ ReviewOutcome afterReview(bool ok, const QJsonValue &txids, const QString &error
                   : QStringLiteral("the wallet no longer knows the send")};
 }
 
-Depth depthOf(bool answered, const QJsonObject &reply, int needed) {
-    if (!answered) return {false, -1, QStringLiteral("the attestation module did not answer")};
+QString walletProblem(const QString &error)
+{
+    if (error == QStringLiteral("timeout")) return QStringLiteral("nobody answered it in the Monero wallet app in time");
+    if (error == QStringLiteral("unavailable")) return QStringLiteral("the Monero wallet app could not be reached: is it installed?");
+    // intents_module passes none of the wallet's reasons on.
+    if (error == QStringLiteral("failed"))
+        return QStringLiteral("the Monero wallet app refused it: if it still shows an earlier payment or request, press Done or answer it there first");
+    return error;
+}
+
+Payment paymentOf(bool answered, const QJsonObject &reply)
+{
+    Payment p;
+    if (!answered) {
+        p.error = QStringLiteral("the attestation module did not answer");
+        return p;
+    }
     if (!reply.value(QStringLiteral("ok")).toBool()) {
         const QString why = reply.value(QStringLiteral("error")).toString();
         // The module's words for a transaction still in the pool: what is being waited for, not a problem.
-        return {false, -1, why.contains(QStringLiteral("not in a block yet")) ? QString() : why};
+        if (!why.contains(QStringLiteral("not in a block yet")))
+            p.error = why.isEmpty() ? QStringLiteral("the payment could not be read") : why;
+        return p;
     }
     const QJsonObject evidence = reply.value(QStringLiteral("result")).toObject();
-    if (!evidence.contains(QStringLiteral("attested"))) return {true, 0, {}};
-    // null: the attestation does not place it, for the reason in attestedError. UnknownBlock is the one that
-    // passes by itself: its block is not final there yet.
+    p.inBlock = true;
+    p.height = evidence.value(QStringLiteral("height")).toInteger();
+    p.monero = evidence.value(QStringLiteral("confirmations")).toInt();
+    // With no attestation configured the module says nothing of `attested`: the proof itself finds out.
+    p.counted = evidence.contains(QStringLiteral("attested"))
+                    ? evidence.value(QStringLiteral("attested")).toObject().value(QStringLiteral("confirmations")).toInt()
+                    : p.monero;
+    // UnknownBlock passes by itself: the payment's block is not final on LEZ yet.
     const QString refused = evidence.value(QStringLiteral("attestedError")).toString();
-    if (!refused.isEmpty() && !refused.contains(QStringLiteral("UnknownBlock"))) return {false, -1, refused};
-    const int have = evidence.value(QStringLiteral("attested")).toObject().value(QStringLiteral("confirmations")).toInt(0);
-    return {have > 0 && have >= needed, have, {}};
+    if (!refused.isEmpty() && !refused.contains(QStringLiteral("UnknownBlock"))) p.error = refused;
+    return p;
+}
+
+Heights heightsOf(const Payment &p, int needed, const QJsonObject &attestation)
+{
+    constexpr int most = 32;
+    const QJsonValue tip = attestation.value(QStringLiteral("result")).toObject().value(QStringLiteral("chain")).toObject()
+                               .value(QStringLiteral("tip"));
+    const qint64 from = tip.isDouble() ? tip.toInteger() + 1 : p.height + p.counted;
+    return {from, qMin(p.height + needed - 1, from + most - 1)};
+}
+
+namespace {
+
+QString minutes(qint64 ms)
+{
+    const qint64 m = qMax<qint64>(1, (ms + 59999) / 60000);
+    if (m < 60) return QStringLiteral("%1 min").arg(m);
+    return m % 60 == 0 ? QStringLiteral("%1 h").arg(m / 60) : QStringLiteral("%1 h %2 min").arg(m / 60).arg(m % 60);
+}
+
+}  // namespace
+
+Progress progressOf(const Payment &p, int needed, const QString &network, const QJsonObject &attestation,
+                    const QJsonObject &headers, qint64 now)
+{
+    Progress out;
+    if (!p.inBlock) {
+        out.monero = QStringLiteral("Waiting for a Monero block");
+        out.counted = QStringLiteral("0 of %1").arg(needed);
+    } else {
+        out.monero = QStringLiteral("Block %1 · %2 %3").arg(p.height).arg(p.monero)
+                         .arg(p.monero == 1 ? QStringLiteral("confirmation") : QStringLiteral("confirmations"));
+        out.ready = p.counted > 0 && p.counted >= needed;
+        out.counted = out.ready ? QStringLiteral("%1 of %1 · ready to prove").arg(needed)
+                                : QStringLiteral("%1 of %2").arg(p.counted).arg(needed);
+    }
+
+    const QJsonObject root = attestation.value(QStringLiteral("result")).toObject();
+    const QJsonObject config = root.value(QStringLiteral("config")).toObject();
+    const double second = config.value(QStringLiteral("second")).toDouble(1000);
+    const auto ms = [second](const QJsonValue &units) { return static_cast<qint64>(units.toDouble() * 1000 / second); };
+    const qint64 window = ms(config.value(QStringLiteral("pow")).toObject().value(QStringLiteral("FraudProof"))
+                                 .toObject().value(QStringLiteral("challenge_window")));
+    out.hint = window > 0 ? QStringLiteral("zXMR counts a block once it's attested on LEZ, about %1 after it's mined. "
+                                           "Your Monero wallet's own count, out of 10, is for spending.").arg(minutes(window))
+                          : QStringLiteral("zXMR counts a block once it's attested on LEZ. "
+                                           "Your Monero wallet's own count, out of 10, is for spending.");
+    if (out.ready || !p.inBlock || root.isEmpty() || !headers.value(QStringLiteral("ok")).toBool()) return out;
+
+    // The heights still to count: a pushed one is final once its window ends and a relayer finalizes it; the first that
+    // nobody pushed waits for a relayer, or for Monero to mine it.
+    constexpr qint64 quietMs = 5 * 60000;
+    const qint64 last = p.height + needed - 1, mined = p.height + p.monero - 1;
+    // The tip was pushed a window before it became final.
+    qint64 readyAt = now, missing = 0;
+    qint64 pushed = ms(root.value(QStringLiteral("stalls")).toObject().value(QStringLiteral("advanced_at"))) - window;
+    bool overdue = false;
+    const QJsonArray heights = headers.value(QStringLiteral("result")).toArray();
+    qint64 read = heights.isEmpty() ? p.height + p.counted - 1 : 0;
+    for (const QJsonValue &v : heights) {
+        const QJsonObject h = v.toObject();
+        read = h.value(QStringLiteral("height")).toInteger();
+        if (h.value(QStringLiteral("block")).isObject()) continue;
+        qint64 ends = 0, claimed = 0;
+        const QJsonArray claims = h.value(QStringLiteral("claims")).toArray();
+        for (const QJsonValue &c : claims) {
+            const qint64 at = ms(c.toObject().value(QStringLiteral("claimedAt")));
+            const qint64 e = ms(c.toObject().value(QStringLiteral("windowEndsAt")));
+            pushed = qMax(pushed, at);
+            if (e > 0 && (ends == 0 || e < ends)) { ends = e; claimed = at; }
+        }
+        if (claims.isEmpty()) {
+            if (missing == 0) missing = read;
+        } else if (ends == 0) {
+            out.counted += QStringLiteral(" · waiting for a dispute over a header to end");
+            return out;
+        } else {
+            readyAt = qMax(readyAt, ends);
+            // `windowEndsAt` is never in the past: when it was pushed says that its window is long over.
+            overdue = overdue || now - claimed > window + quietMs;
+        }
+    }
+    if (missing == 0 && read < last) missing = read + 1;
+    if (overdue) {
+        out.counted += QStringLiteral(" · waiting for a relayer to confirm the blocks pushed");
+        return out;
+    }
+    if (missing > 0) {
+        // One block may have just been mined; more left unpushed for this long mean nobody is pushing.
+        if (mined - missing >= 1 && now - pushed > quietMs) {
+            out.counted += QStringLiteral(" · waiting for headers: no relayer has pushed Monero blocks since %1")
+                               .arg(zxmrtime::moment(pushed / 1000));
+            return out;
+        }
+        // docs/timing.md: Monero's target, and the minute the regtest devnet mines at.
+        const qint64 block = network == QStringLiteral("regtest") ? 60000 : 120000;
+        readyAt = qMax(readyAt, now + qMax<qint64>(0, last - mined) * block + window);
+    }
+    out.counted += readyAt > now ? QStringLiteral(" · ready in about %1").arg(minutes(readyAt - now))
+                                 : QStringLiteral(" · ready in a moment");
+    return out;
 }
 
 }  // namespace zxmrpay

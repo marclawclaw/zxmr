@@ -6636,68 +6636,87 @@ Item {
             return calls
         }
 
-        function setPay(view, p) {
-            const proof = p && ["confirm", "prove", "done"].indexOf(p.step) >= 0
-            view.client.backend.payJson = p && !proof ? JSON.stringify(p) : ""
-            view.client.backend.proofsJson = proof ? JSON.stringify({ [p.deposit]: p }) : ""
-        }
+        function setPay(view, p) { view.client.backend.payJson = p ? JSON.stringify(p) : "" }
 
         function flow(step, state, extra) {
-            return Object.assign({ deposit: 17, step: step, state: state, wallet: "main", requestId: "s4", txid: "", error: "" }, extra || {})
+            return Object.assign({ deposit: 17, step: step, state: state, wallet: "main", requestId: "s4", error: "" }, extra || {})
         }
+
+        function setProof(view, step, state, extra) {
+            const p = Object.assign({ deposit: 17, step: step, state: state, wallet: "main", txid: paidTx, hasKey: false, ready: step !== "confirm" || state === "ready",
+                                      monero: "Block 1692 · 5 confirmations", counted: "3 of 3 · ready to prove", hint: "", error: "", note: "" }, extra || {})
+            view.client.backend.proofsJson = JSON.stringify({ [p.deposit]: p })
+        }
+
+        function setWallets(view, wallets) {
+            view.client.backend.payWalletsJson = JSON.stringify({ state: "ok", error: "", wallets: wallets.map(w =>
+                Object.assign({ name: "main", label: "", open: false, last: false, reason: "", opening: "", closes: "" }, w)) })
+        }
+
+        function visibleText(view, text) { return findAll(view, it => it.visible && it.text === text, []).length > 0 }
 
         function widths_data() {
             return [{ tag: "desktop", width: 1280 }, { tag: "phone", width: 390 }]
         }
 
-        // The tracker sends the deposit, the reserve and the exact amount;
-        // zXMR asks for no wallet password anywhere.
+        // The person chooses the wallet: none is taken for them, not the one used last, and the vault's reserve cannot pay itself.
         function test_pay_from_wallet_data() { return widths_data() }
         function test_pay_from_wallet(row) {
             const view = loaded(top.loadFixture(), row.width, "deposit/17")
             const calls = record(view)
             const button = findChild(view, "payWalletButton")
-            tryVerify(() => button.visible && button.possible, 2000)
-            compare(button.text, "Pay from my Monero wallet")
+            tryVerify(() => button.visible && findChild(view, "payWallet_cold") !== null, 2000)
+            compare(button.reason, "Choose the wallet to pay from.")
+            compare(findAll(view, i => /^payWallet_/.test(i.objectName) && i.checked, []).length, 0)
+            compare(findChild(view, "payWallet_main").text, "main · used last time")
+            verify(!findChild(view, "payWallet_reserve-north").enabled)
+            compare(findChild(view, "payWalletReason_reserve-north").text, "This is the vault's reserve: paying from it to itself does nothing.")
+            verify(!findChild(view, "payOpening").visible)
             verify(!findChild(view, "paySteps").visible)
-            confirmPress(view, "payWalletButton")
-            const sent = calls.filter(c => c.m === "zxmr_ui.payDeposit")
-            compare(sent.length, 1)
-            compare(JSON.parse(sent[0].a[0]), { deposit: 17, reserve: view.client.vault(4).reserve_address,
-                                                 amount: "2500000000000", network: "regtest", program: view.client.programId, confirmations: 30, wallet: "" })
+
+            press(findChild(view, "payWallet_cold"))
+            tryVerify(() => button.possible, 1000)
+            compare(button.text, "Switch to cold")
+            compare(findChild(view, "payOpening").text, "Opening cold closes reserve-north; the vault's duties wait until you reopen it.")
+            press(findChild(view, "payWallet_main"))
+            tryCompare(button, "text", "Switch to main")
+            compare(findAll(view, i => /^payWallet_/.test(i.objectName) && i.checked, []).length, 1)
+            press(button.button)
+            const sent = () => calls.filter(c => c.m === "zxmr_ui.payDeposit")
+            compare(sent().length, 1)
+            compare(JSON.parse(sent()[0].a[0]), { deposit: 17, reserve: view.client.vault(4).reserve_address,
+                                                  amount: "2500000000000", network: "regtest", program: view.client.programId, confirmations: 30, wallet: "main" })
+            setPay(view, flow("unlock", "waiting"))
+            tryVerify(() => visibleText(view, "Your turn: In the Monero wallet app, close reserve-north and open main, then come back here."), 1000)
+            // With no wallet open, the wallet app is asked to unlock it.
+            setPay(view, null)
+            setWallets(view, [{ name: "main" }])
+            tryCompare(button, "text", "Open main")
+            // It is open: paying is another click, as Basecamp opens one request a click.
+            setWallets(view, [{ name: "main", open: true }])
+            setPay(view, flow("unlock", "ok"))
+            tryCompare(button, "text", "Pay from main")
+            compare(findChild(view, "payNotice").title, "main is open")
+            press(button.button)
+            compare(sent().length, 2)
             const secret = findAll(view, i => i.echoMode === TextInput.Password || /password/i.test(String(i.placeholderText || "")), [])
             compare(secret.length, 0)
         }
 
-        // Each state of the flow: its steps, what it says, and what the person
+        // Each state of paying: its steps, what it says, and what the person
         // can do next (the wallet README's rule: `failed` is no proof nothing
         // was sent, so an uncertain payment offers a check, never a payment).
         function test_pay_states_data() {
             const rows = [
-                { tag: "unlock", pay: flow("unlock", "waiting"), rows: ["wait", "todo", "todo", "todo", "todo", "todo"], notice: "", next: "", payBtn: false },
-                { tag: "review", pay: flow("review", "waiting"), rows: ["done", "done", "wait", "todo", "todo", "todo"], notice: "", next: "", payBtn: false },
-                { tag: "cancelled", pay: flow("review", "cancelled", { error: "cancelled" }), rows: ["done", "done", "failed", "todo", "todo", "todo"],
-                  notice: "Cancelled: nothing was sent", next: "", payBtn: true },
+                { tag: "unlock", pay: flow("unlock", "waiting"), rows: ["wait", "todo", "todo"], notice: "", cancel: true },
+                { tag: "review", pay: flow("review", "waiting"), rows: ["done", "done", "wait"], notice: "", cancel: true },
+                { tag: "prepare", pay: flow("prepare", "working"), rows: ["done", "now", "todo"], notice: "" },
+                { tag: "cancelled", pay: flow("review", "cancelled", { error: "cancelled" }), rows: ["done", "done", "failed"],
+                  notice: "Cancelled: nothing was sent", payBtn: true },
                 { tag: "not paid", pay: flow("prepare", "failed", { error: "the wallet is moving to Tor: pay again in a moment" }),
-                  rows: ["done", "failed", "todo", "todo", "todo", "todo"], notice: "Not paid: nothing was sent", next: "", payBtn: true },
-                { tag: "needs wallet", pay: flow("unlock", "needs_wallet", { wallet: "", error: "2 regtest wallets to choose from" }),
-                  rows: ["failed", "todo", "todo", "todo", "todo", "todo"], notice: "Open a wallet to pay from", next: "", payBtn: true },
-                { tag: "uncertain", pay: flow("review", "uncertain", { error: "the send is committing" }), rows: ["done", "done", "failed", "todo", "todo", "todo"],
-                  notice: "The payment may have gone out", next: "Check the payment again", call: "zxmr_ui.checkSend", payBtn: false },
-                { tag: "key declined", pay: flow("txkey", "cancelled", { txid: paidTx, error: "cancelled" }), rows: ["done", "done", "done", "failed", "todo", "todo"],
-                  notice: "Paid, not proven yet", next: "Ask my wallet for the key again", call: "zxmr_ui.askTxKey", payBtn: false },
-                { tag: "proof refused", pay: flow("prove", "failed", { txid: paidTx, error: "3 confirmations, 10 needed" }),
-                  rows: ["done", "done", "done", "done", "done", "failed"], notice: "Paid, not proven yet", next: "Prove again", call: "zxmr_ui.prove", payBtn: false },
-                { tag: "waiting for a block", pay: flow("confirm", "working", { txid: paidTx, confirmations: -1, needed: 3 }),
-                  rows: ["done", "done", "done", "done", "now", "todo"], notice: "", next: "", payBtn: false,
-                  text: "Waiting for the payment to be in a Monero block." },
-                { tag: "waiting for confirmations", pay: flow("confirm", "working", { txid: paidTx, confirmations: 1, needed: 3 }),
-                  rows: ["done", "done", "done", "done", "now", "todo"], notice: "", next: "", payBtn: false,
-                  text: "LEZ has 1 of the 3 confirmations it needs. New Monero blocks count once their challenge window has passed." },
-                { tag: "proving", pay: flow("prove", "working", { txid: paidTx }), rows: ["done", "done", "done", "done", "done", "now"],
-                  notice: "", next: "", payBtn: false },
-                { tag: "proven", pay: flow("done", "ok", { txid: paidTx }), rows: ["done", "done", "done", "done", "done", "done"],
-                  notice: "Proven", next: "", payBtn: false }
+                  rows: ["done", "failed", "todo"], notice: "Not paid: nothing was sent", payBtn: true },
+                { tag: "uncertain", pay: flow("review", "uncertain", { error: "the send is committing" }), rows: ["done", "done", "failed"],
+                  notice: "The payment may have gone out", check: true }
             ]
             const out = []
             for (const w of widths_data())
@@ -6710,81 +6729,162 @@ Item {
             const calls = record(view)
             setPay(view, row.pay)
             compare(Z.payRows(view.client.payFlow(17)).map(r => r.state), row.rows)
-            const steps = findChild(view, "paySteps")
-            tryVerify(() => steps.visible, 1000)
+            tryVerify(() => findChild(view, "paySteps").visible, 1000)
             const notice = findChild(view, "payNotice")
             compare(notice.visible, row.notice !== "")
             if (row.notice !== "") compare(notice.title, row.notice)
-            // Proving again sends, so it asks first; checking and asking for the key do not.
-            const again = row.next === "Prove again"
-            const next = findChild(view, again ? "proveAgainButton" : "payNextButton")
-            compare(findChild(view, "payNextButton").visible, row.next !== "" && !again)
-            compare(findChild(view, "proveAgainButton").visible, again)
-            if (row.next !== "") {
-                compare(next.text, row.next)
-                if (again) confirmPress(view, "proveAgainButton")
-                else press(next)
-                compare(calls.filter(c => c.m === row.call).length, 1)
+            compare(findChild(view, "payWalletButton").visible, !!row.payBtn)
+            const cancel = findChild(view, "cancelPayButton"), check = findChild(view, "checkSendButton")
+            compare(cancel.visible, !!row.cancel)
+            compare(check.visible, !!row.check)
+            if (row.cancel) press(cancel)
+            if (row.check) press(check)
+            compare(calls.filter(c => c.m === "zxmr_ui.cancelPay").length, row.cancel ? 1 : 0)
+            compare(calls.filter(c => c.m === "zxmr_ui.checkSend").length, row.check ? 1 : 0)
+            // The wallet may never say: the person does, from its activity.
+            compare(findChild(view, "notSentButton").visible, !!row.check)
+            if (!row.check) return
+            confirmPress(view, "notSentButton")
+            compare(calls.filter(c => c.m === "zxmr_ui.dismissPay").length, 1)
+            tryVerify(() => findChild(view, "payWalletButton").visible, 1000)
+        }
+
+        // Why paying is greyed out.
+        function test_pay_waits_data() {
+            const liquidated = { Liquidated: { reason: "Settled", at: 1, collateral: "1", obligations: "1", cap_per_xmr: null, stake_drawn: "0",
+                                               stake_left: "0", reporter: null, swept: false, stake_pending: false } }
+            return [
+                { tag: "another deposit", set: v => setPay(v, flow("review", "waiting", { deposit: 18 })),
+                  reason: "Deposit #18 is being paid from your wallet: one payment at a time." },
+                { tag: "another that may have gone out", set: v => setPay(v, flow("review", "uncertain", { deposit: 18 })),
+                  reason: "The payment of deposit #18 may have gone out. Check it there first." },
+                { tag: "too late", set: v => v.client.now = Z.num(Z.body(v.client.deposit(17).status).deadline) + 1000,
+                  reason: "The time to pay is over: anyone may soon cancel this deposit, and a payment would be lost. Reserve again." },
+                { tag: "a redemption", set: v => v.client.backend.payoutJson = JSON.stringify({ redemption: 19, step: "review", state: "waiting", wallet: "w", error: "" }),
+                  reason: "A redemption is being paid from your wallet. Wait for it to finish." },
+                { tag: "liquidated", tweak: f => f.calls.records.vault.find(r => r.id === 4).status = liquidated,
+                  reason: "This vault was liquidated: don't pay it. Reserve with another operator." },
+                { tag: "no wallet", set: v => setWallets(v, []), reason: "The Monero wallet app has no regtest wallet that can spend." },
+                { tag: "no answer", set: v => v.client.backend.payWalletsJson = JSON.stringify({ state: "failed", error: "no backend", wallets: [] }),
+                  reason: "The Monero wallet app did not answer (no backend)." }
+            ]
+        }
+        function test_pay_waits(row) {
+            const f = top.loadFixture()
+            if (row.tweak) {
+                row.tweak(f)
+                f.curateCalls.use_view["[{}]"] = { liquidations: {}, payouts: { "4": { state: "reports_open", text: "Payouts start in 9 min." } } }
             }
-            if (row.payBtn !== undefined) {
-                const pay = findChild(view, "payWalletButton")
-                compare(pay.visible, row.payBtn)
-                if (row.payBtn) compare(pay.text, "Pay again from my Monero wallet")
-            }
-            // A proof that landed reads the bridge again.
-            if (row.pay.state === "ok") verify(calls.some(c => c.m === "get_config"))
-            // While it waits, the step says how far it is, and that nothing more is asked of the person.
-            compare(findChild(view, "payWaiting").visible, row.pay.step === "confirm")
-            if (row.text) verify(findAll(view, it => it.visible && it.text === row.text, []).length > 0, row.text)
-        }
-
-        // A proof that landed says the state of its LEZ transaction, when the module said it.
-        function test_pay_proven_says_the_block() {
-            const view = loaded(top.loadFixture(), 1280, "deposit/17")
-            setPay(view, flow("done", "ok", { txid: paidTx, note: "Included in LEZ block 1234" }))
-            const notice = findChild(view, "payNotice")
-            tryVerify(() => notice.visible, 1000)
-            compare(notice.title, "Proven")
-            compare(notice.message, "Included in LEZ block 1234: your payment is proven. The operator registers the output next.")
-            setPay(view, flow("done", "ok", { txid: paidTx }))
-            tryCompare(notice, "message", "Your payment is proven. The operator registers the output next.")
-        }
-
-        // While the proof is made and sent, the backend says what the module's job is doing, as one line.
-        function test_pay_says_what_the_proof_is_doing() {
-            const view = loaded(top.loadFixture(), 1280, "deposit/17")
-            const note = findChild(view, "payNote")
-            verify(!note.visible)
-            const text = "Proving deposit 17: building the evidence and waiting for the block (8 s)"
-            setPay(view, flow("prove", "working", { txid: paidTx, note: text }))
-            tryVerify(() => note.visible, 1000)
-            compare(note.text, text)
-            // A flow that stopped says why in its notice, not with the job's last words.
-            setPay(view, flow("prove", "failed", { txid: paidTx, error: "3 confirmations, 10 needed", note: text }))
-            tryVerify(() => !note.visible, 1000)
-        }
-
-        // Another deposit's flow running: this one waits its turn.
-        function test_one_payment_at_a_time() {
-            const view = loaded(top.loadFixture(), 1280, "deposit/17")
-            setPay(view, Object.assign(flow("review", "waiting"), { deposit: 18 }))
+            const view = loaded(f, 1280, "deposit/17")
+            if (row.set) row.set(view)
             const pay = findChild(view, "payWalletButton")
-            tryVerify(() => pay.visible, 1000)
-            verify(!pay.possible)
-            compare(pay.reason, "Deposit #18 is being paid from your wallet: one payment at a time.")
-            verify(!findChild(view, "paySteps").visible)
+            tryCompare(pay, "reason", row.reason)
+            verify(pay.visible && !pay.possible)
+            compare(findChild(view, "payAnywhere").visible, row.tag !== "liquidated" && row.tag !== "too late")
+            // The payment made elsewhere is taken all the same.
+            findChild(view, "txidField").text = paidTx
+            tryVerify(() => findChild(view, "usePaymentButton").possible, 1000)
+            if (row.tag !== "liquidated") return
+            // A payment made before is proven once the payouts open.
+            setProof(view, "confirm", "ready")
+            tryCompare(findChild(view, "proveButton"), "reason", "Payouts start in 9 min.")
+        }
+
+        // Sent: the wallet's part is over. Two lines say how far the payment is, and Prove waits with the count as its reason.
+        function test_prove_waits_for_the_count_data() { return widths_data() }
+        function test_prove_waits_for_the_count(row) {
+            const view = loaded(top.loadFixture(), row.width, "deposit/17")
+            const calls = record(view)
+            const hint = "zXMR counts a block once it's attested on LEZ, about 5 min after it's mined."
+            setProof(view, "confirm", "working", { counted: "2 of 3 · ready in about 1 min", hint: hint })
+            const prove = findChild(view, "proveButton")
+            tryVerify(() => findChild(view, "proofCard").visible && prove.visible, 1000)
+            verify(!findChild(view, "payCard").visible, "a payment on its way is not paid twice")
+            compare(findChild(view, "onMonero").value, "Sent in " + Z.short(paidTx, 8) + " · Block 1692 · 5 confirmations")
+            compare(findChild(view, "countedByZxmr").value, "2 of 3 · ready in about 1 min")
+            verify(findChild(view, "countedHint").visible)
+            verify(!prove.possible)
+            compare(prove.reason, "Counted by zXMR: 2 of 3 · ready in about 1 min.")
+            compare(findChild(view, "proveBy").text, "Paid in time: prove whenever it's ready.")
+            verify(visibleText(view, "Sent in " + Z.short(paidTx, 8) + "."))
+            // No click is needed for it to become available.
+            setProof(view, "confirm", "ready")
+            tryVerify(() => prove.possible, 1000)
+            confirmPress(view, "proveButton")
+            compare(calls.filter(c => c.m === "zxmr_ui.prove").map(c => c.a), [[17]])
+        }
+
+        // After the deadline to pay and the grace, anyone may cancel a deposit that is not proven, so that is said.
+        function test_prove_after_the_deadline_says_until_when() {
+            const view = loaded(top.loadFixture(), 1280, "deposit/17")
+            setProof(view, "confirm", "ready")
+            view.client.now = Z.num(Z.body(view.client.deposit(17).status).deadline) + 1000
+            tryVerify(() => /^Prove it before .+: after that, anyone may cancel the deposit\.$/.test(findChild(view, "proveBy").text), 1000)
+        }
+
+        // A bridge's deposits have the numbers of another's.
+        function test_another_bridges_payment_is_not_shown() {
+            const view = loaded(top.loadFixture(), 1280, "deposit/17")
+            setPay(view, flow("review", "waiting", { program: "ee".repeat(32) }))
+            setProof(view, "confirm", "ready", { program: "ee".repeat(32) })
+            compare(view.client.payFlow(17), null)
+            compare(view.client.paymentProof(17), null)
+            setProof(view, "confirm", "ready", { program: view.client.programId })
+            compare(view.client.paymentProof(17).step, "confirm")
+        }
+
+        // Each state of proving: whether Prove can be clicked, and what is said.
+        function test_prove_states_data() {
+            return [
+                { tag: "waiting for a block", step: "confirm", state: "working", extra: { monero: "Waiting for a Monero block", counted: "0 of 3" }, prove: false },
+                { tag: "asked for the key", step: "key", state: "waiting", cancel: true },
+                { tag: "key declined", step: "key", state: "cancelled", prove: true, notice: "Paid, not proven yet", message: /^The transaction's key was not shared\. / },
+                { tag: "no answer", step: "key", state: "failed", extra: { error: "nobody answered it in the Monero wallet app in time" }, prove: true,
+                  notice: "Paid, not proven yet", message: /not shared: nobody answered it .* You can also enter it yourself below\.$/ },
+                { tag: "proving", step: "prove", state: "working", extra: { hasKey: true, note: "Proving deposit 17 (8 s)" }, prove: false, note: "Proving deposit 17 (8 s)" },
+                { tag: "refused, and no longer deep enough", step: "prove", state: "failed", extra: { hasKey: true, ready: false, counted: "2 of 3", error: "3 needed" }, prove: false,
+                  notice: "Paid, not proven yet", message: /^The proof was refused: 3 needed\. / },
+                { tag: "refused", step: "prove", state: "failed", extra: { hasKey: true, error: "3 confirmations, 10 needed" }, prove: true,
+                  notice: "Paid, not proven yet", message: /^The proof was refused: 3 confirmations, 10 needed\. / },
+                { tag: "proven", step: "done", state: "ok", extra: { hasKey: true, note: "Included in LEZ block 1234" },
+                  notice: "Proven", message: /^Included in LEZ block 1234: your payment is proven\. / },
+                { tag: "proven, no block said", step: "done", state: "ok", notice: "Proven", message: /^Your payment is proven\. / }
+            ]
+        }
+        function test_prove_states(row) {
+            const view = loaded(top.loadFixture(), 1280, "deposit/17")
+            const calls = record(view)
+            setProof(view, row.step, row.state, row.extra)
+            tryVerify(() => findChild(view, "proofCard").visible, 1000)
+            const prove = findChild(view, "proveButton"), notice = findChild(view, "proofNotice")
+            const cancel = findChild(view, "cancelProveButton"), note = findChild(view, "proofNote")
+            compare(prove.visible, row.prove !== undefined)
+            if (row.prove !== undefined) compare(prove.possible, row.prove)
+            compare(notice.visible, row.notice !== undefined)
+            if (row.notice) {
+                compare(notice.title, row.notice)
+                verify(row.message.test(notice.message), notice.message)
+            }
+            compare(note.visible, row.note !== undefined)
+            if (row.note) compare(note.text, row.note)
+            compare(cancel.visible, !!row.cancel)
+            compare(findChild(view, "sharingStep").visible, !!row.cancel)
+            if (row.cancel) press(cancel)
+            compare(calls.filter(c => c.m === "zxmr_ui.cancelProve").map(c => c.a), row.cancel ? [[17]] : [])
+            // A proof that landed reads the bridge again.
+            compare(calls.some(c => c.m === "get_config"), row.state === "ok" || /^refused/.test(row.tag))
         }
 
         // One deposit waiting for its confirmations holds no other back: each shows its own.
         function test_a_waiting_proof_lets_another_deposit_be_paid() {
             const view = loaded(top.loadFixture(), 1280, "deposit/17")
-            view.client.backend.proofsJson = JSON.stringify({
-                18: Object.assign(flow("confirm", "working", { txid: paidTx, confirmations: 0, needed: 10 }), { deposit: 18 }) })
+            setProof(view, "confirm", "working", { deposit: 18 })
+            press(findChild(view, "payWallet_main"))
             const pay = findChild(view, "payWalletButton")
             tryVerify(() => pay.visible && pay.possible, 1000)
-            verify(!findChild(view, "paySteps").visible)
-            compare(view.client.payFlow(18).step, "confirm")
-            compare(view.client.payFlow(17), null)
+            verify(!findChild(view, "proofCard").visible)
+            compare(view.client.paymentProof(18).step, "confirm")
+            compare(view.client.paymentProof(17), null)
         }
 
         // A transaction that is not found does not hold the deposit: the person can give another, warned first.
@@ -6792,49 +6892,49 @@ Item {
             const view = loaded(top.loadFixture(), 1280, "deposit/17")
             const calls = record(view)
             const forget = findChild(view, "forgetProof"), pay = findChild(view, "payWalletButton")
-            setPay(view, flow("confirm", "working", { txid: paidTx, confirmations: 0, needed: 30 }))
-            tryVerify(() => findChild(view, "paidTxid").visible, 1000)
+            setProof(view, "confirm", "working")
+            tryVerify(() => findChild(view, "proofCard").visible, 1000)
             verify(!forget.visible && !pay.visible, "a payment on its way is not replaced")
             verify(!findChild(view, "payAnywhere").visible, "nor paid twice from elsewhere")
-            setPay(view, flow("confirm", "working", { txid: paidTx, confirmations: -1, needed: 30, note: "monero: transaction not found" }))
+            setProof(view, "confirm", "working", { note: "monero: transaction not found" })
             tryVerify(() => forget.visible, 1000)
             press(findChild(view, "forgetProofAsk"))
             tryVerify(() => findChild(view, "forgetProofDetail").visible, 1000)
             press(findChild(view, "forgetProofConfirm"))
             compare(calls.filter(c => c.m === "zxmr_ui.forgetProof").map(c => c.a), [[17]])
-            tryVerify(() => pay.visible && pay.possible, 1000)
+            tryVerify(() => pay.visible, 1000)
         }
 
-        // Paid from another wallet: the txid and key go to the backend, which
-        // waits for the confirmations as for its own payment; with the txid
-        // alone, the wallet app is asked for the key.
+        // Paid from another wallet: the txid, with its key or without, goes to the backend, which follows it as its own
+        // payment. Nothing the wallet app was asked holds it back.
         function test_paid_elsewhere_data() { return widths_data() }
         function test_paid_elsewhere(row) {
             const view = loaded(top.loadFixture(), row.width, "deposit/17")
             const calls = record(view)
-            const txid = findChild(view, "txidField"), key = findChild(view, "txKeyField")
-            const prove = findChild(view, "proveButton"), ask = findChild(view, "askKeyButton")
+            const txid = findChild(view, "txidField"), key = findChild(view, "txKeyField"), use = findChild(view, "usePaymentButton")
+            const given = () => calls.filter(c => c.m === "zxmr_ui.usePayment")
+            setPay(view, flow("review", "waiting"))
             tryVerify(() => txid.visible, 1000)
+            verify(!use.possible)
             txid.text = paidTx
-            verify(!prove.possible)
-            verify(ask.possible)
-            confirmPress(view, "askKeyButton")
-            const asked = calls.filter(c => c.m === "zxmr_ui.proveTxid")
-            compare(asked.length, 1)
-            compare(JSON.parse(asked[0].a[0]).deposit, 17)
-            compare(asked[0].a[1], paidTx)
-            key.text = "ab".repeat(32)
-            tryVerify(() => prove.possible, 1000)
-            confirmPress(view, "proveButton")
-            const proved = calls.filter(c => c.m === "zxmr_ui.proveWithKey")
-            compare(proved.length, 1)
-            compare(JSON.parse(proved[0].a[0]), { deposit: 17, reserve: view.client.vault(4).reserve_address,
+            tryVerify(() => use.possible, 1000)
+            press(use.button)
+            compare(given().length, 1)
+            compare(JSON.parse(given()[0].a[0]), { deposit: 17, reserve: view.client.vault(4).reserve_address,
                                                    amount: "2500000000000", network: "regtest", program: view.client.programId, confirmations: 30, wallet: "" })
-            compare(proved[0].a.slice(1), [paidTx, "ab".repeat(32)])
+            compare(given()[0].a.slice(1), [paidTx, ""])
+            // The wallet app never answered for the key: the transaction is filled in, and its key is all that is missing.
+            setPay(view, null)
+            txid.text = ""
+            setProof(view, "key", "waiting")
+            tryCompare(txid, "text", paidTx)
+            verify(!use.possible)
+            key.text = "ab".repeat(32)
+            tryVerify(() => use.possible, 1000)
+            press(use.button)
+            compare(given().length, 2)
+            compare(given()[1].a.slice(1), [paidTx, "ab".repeat(32)])
             compare(key.text, "", "the key is not kept on the page")
-            setPay(view, flow("confirm", "working", { txid: paidTx, confirmations: 1, needed: 10 }))
-            tryVerify(() => !prove.possible, 1000)
-            compare(prove.reason, "Waiting for its confirmations.")
         }
 
         // Redeem: the wallet app's address fills the field when its network is
@@ -6954,9 +7054,7 @@ Item {
             verify(!/get_tx_key|zxmr_module|monero-wallet-cli|backend module/.test(words), words)
             verify(words.indexOf("2.5 XMR") >= 0)
             verify(words.indexOf("2.500000000000") < 0)
-            // Without a transaction id, Prove and Ask say what is missing.
-            compare(findChild(view, "proveButton").reason, "Enter the transaction id: 64 hexadecimal digits.")
-            compare(findChild(view, "askKeyButton").reason, "Enter the transaction id first.")
+            compare(findChild(view, "usePaymentButton").reason, "Enter the transaction id: 64 hexadecimal digits.")
         }
 
         // Past the operator's deadline, taking its collateral is said plainly.
@@ -10116,19 +10214,15 @@ Item {
         // Each click of Use that sends to LEZ, or that goes on to a proof there.
         function test_use_data() {
             const paid = "b3b6".repeat(16)
-            const type = fields => view => { for (const k of Object.keys(fields)) find(view, k).text = fields[k] }
+            const proof = (step, state, hasKey) => view => view.client.backend.proofsJson = JSON.stringify({
+                17: { deposit: 17, step: step, state: state, wallet: "main", txid: paid, hasKey: hasKey, ready: true, monero: "", counted: "3 of 3 · ready to prove", hint: "", error: "", note: "" } })
             return [
                 { tag: "reserve", screen: "market/1", name: "reserveButton", send: "submit", spend: "request_deposit",
                   says: ["bond of 20.73 USDL is locked now, out of " + you] },
-                { tag: "pay from the wallet", screen: "deposit/17", name: "payWalletButton", send: "zxmr_ui.payDeposit", spend: "prove_deposit",
-                  says: ["exactly 2.5 XMR", "proves it on LEZ, signed by " + you + ", without asking again"] },
-                { tag: "prove", screen: "deposit/17", name: "proveButton", send: "zxmr_ui.proveWithKey", spend: "prove_deposit", says: ["signed by " + you],
-                  set: type({ txidField: paid, txKeyField: "ab".repeat(32) }) },
-                { tag: "ask for the key", screen: "deposit/17", name: "askKeyButton", send: "zxmr_ui.proveTxid", spend: "prove_deposit",
-                  says: ["proves the payment on LEZ, signed by " + you + ", without asking again"], set: type({ txidField: paid }) },
-                { tag: "prove again", screen: "deposit/17", name: "proveAgainButton", send: "zxmr_ui.prove", spend: "prove_deposit", says: ["signed by " + you],
-                  set: view => view.client.backend.proofsJson = JSON.stringify({ 17: { deposit: 17, step: "prove", state: "failed", wallet: "main", requestId: "s4",
-                                                                              txid: paid, error: "3 confirmations, 10 needed", keyHeld: true } }) },
+                { tag: "prove", screen: "deposit/17", name: "proveButton", send: "zxmr_ui.prove", spend: "prove_deposit",
+                  says: ["asks you to share the key of transaction", "proves the payment on LEZ, signed by " + you], set: proof("confirm", "ready", false) },
+                { tag: "prove again", screen: "deposit/17", name: "proveButton", send: "zxmr_ui.prove", spend: "prove_deposit",
+                  says: ["Your node then proves the payment on LEZ, signed by " + you], set: proof("prove", "failed", true) },
                 { tag: "a deposit's collateral", screen: "deposit/15", name: "takeCollateralButton", send: "submit", spend: "claim_deposit_default",
                   says: ["instead of receiving", "signed by " + you], set: view => view.client.now = 5000000000000 },
                 { tag: "a redemption's collateral", screen: "redeem", name: "takeCollateral", send: "submit", spend: "claim_redemption_default",

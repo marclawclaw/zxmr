@@ -233,13 +233,13 @@ app has a backend module, `zxmr_ui_backend` (`"backend": "module"`,
 * asks `intents_module` (`request`, then `result` once `settled`) for the
   six intents in `metadata.json`'s `uses` (five of the Monero wallet's, and the shell's own, below);
 * calls `phi_monero_wallet_backend` itself: `wallet_status`, `list_wallets`,
-  `prepare_send`, `send_status`, `cancel_send`;
+  `receive_info`, `automation_status`, `prepare_send`, `send_status`, `cancel_send`;
 * hands the transaction key `monero.wallet.tx_key` shares straight to
   `zxmr_module.prove_deposit`: the key is never a PROP, so the view never
   sees it.
 
-The view reads the backend's state as JSON PROPs (`payJson`, `proofsJson`, `addressJson`,
-`manageJson`) through `ZxmrClient` (`pay`, `depositProofs`, `chosenAddress`, `walletApp`).
+The view reads the backend's state as JSON PROPs (`payJson`, `payWalletsJson`, `proofsJson`, `addressJson`,
+`manageJson`) through `ZxmrClient` (`pay`, `payWallets`, `depositProofs`, `chosenAddress`, `walletApp`).
 
 The sixth intent in `uses` is not the wallet's: `basecamp.apps.launch`, which the shell itself
 provides (no chooser, no consent: it is navigation), brings an app forward by its name. zXMR raises
@@ -260,13 +260,20 @@ got no answer, or whose module got none from another, is asked again without a c
 when (`readAgain`, after 5 s, 10 s and so on up to every minute) and the view reads again what is not
 read. Its sentence stands until it is answered.
 
+**One request a click.** Basecamp opens a module's request only within about two seconds of a click or
+key press on that module's own screen, and one request a click; any other waits unseen until it
+expires. So a deposit raises no intent from another's answer: opening the wallet, paying and proving
+are a click each, and each of these requests can be cancelled and ends after 10 minutes. (Paying a
+redemption still asks for the review after the unlock's answer, src/zxmr_ui_backend.cpp `payRedemption`.) Test it with
+Basecamp's default attention (`--intents-attention immediate` opens everything, and hides the fault).
+
 | Intent | Raised from | Params | Its answer, used for |
 |---|---|---|---|
-| `monero.wallet.unlock` | Pay from my Monero wallet, with no wallet open and one on the bridge's network to open | `{ wallet }` | paying on |
-| `monero.accounts.manage` | the same, with none or several to choose from; Operate's Revoke and Manage access, and Grant when the wallet app has no `monero.wallet.automate` | `{}` (a hand-off) | the person opens a wallet, or grants or revokes automation, there |
+| `monero.wallet.unlock` | a deposit's Open, for the wallet the person chose to pay from when it is closed | `{ wallet }` | the same button then pays from it |
+| `monero.accounts.manage` | a deposit's Switch, when another wallet is open (the wallet app refuses `unlock` then: the person closes it there and opens the chosen one, which the backend reads), and its page when the wallet app has no wallet to pay from; Operate's Revoke and Manage access, and Grant when the wallet app has no `monero.wallet.automate` | `{}` (a hand-off) | the person opens a wallet, or grants or revokes automation, there |
 | `monero.wallet.automate` | Open a vault's **Grant your node signing access**, and the Dashboard's **Let your node use the reserve wallet** | `{ wallet, module: "zxmr_module", scope: "duties", purpose }` (all four, filled in by the backend: `src/grant_logic.*`) | `{ wallet, module, scope, network }`; `cancelled` (declined), `bad_request`, `failed`. Whatever it answers, `phi_monero_wallet_backend.automation_status()` is read after it, and only what that shows is called granted |
 | `monero.wallet.review_send` | right after `prepare_send({ address: reserve, amount })` | `{ requestId, exactAmount }` (the deposit's amount: one transaction, the fee on top) | `{ requestId, txids }`: the payment's txid |
-| `monero.wallet.tx_key` | once sent, or Ask my Monero wallet for its key (a txid alone) | `{ txid, wallet? }` | `{ txKey }`, to `prove_deposit(deposit, txid, reserve, txKey, "")` |
+| `monero.wallet.tx_key` | Prove the payment, once the attestation has the market's confirmations | `{ txid, wallet? }` | `{ txKey }`, to `prove_deposit(deposit, txid, reserve, txKey, "")` |
 | `monero.wallet.receive_address` | Redeem's Choose in my Monero wallet | `{ label: "zXMR redemption", fresh: true }` | `{ address, network, … }`: filled in if `network` is the bridge's |
 | `monero.wallet.receive_address` | Open a vault's Select reserve account in Monero wallet | `{ label: "zXMR reserve", primary: true }` | `{ address, wallet, network, addressIndex: 0, … }`: the reserve is that wallet's main address, `wallet` the one to grant (`primary` is the wallet app's, on marclawclaw/logos-monero-wallet-ui `zxmr-intents-primary`, and `monero.wallet.automate` is `zxmr-intents-automate` at 5e98b67, which the flake pins; an older app ignores it, and a subaddress, another network or no index is refused here: `reservePick`, `src/vault_logic.*`) |
 
@@ -624,7 +631,7 @@ instruction it names.
 | Use · Markets | every market | `state`, `records` (markets, vaults); `monero_attestation_module.attestation("")` for the header status | relaying column |
 | Use · Markets | a market: whether it reads the verified attestation, choose an operator, mint | `records`, `verification` (its market check, under the title); `collateral` (your balance of the vault's collateral, beside the bond); `submit` `request_deposit` (vault's terms, market's curator fee, the amount to the piconero) | names, token symbols |
 | Use · zXMR Balances | balances, each token's details | `records` (markets), `token` (token id, token program, supply, your holding and balance), `get_config` (bridge program); Copy all as JSON | token symbols |
-| Use · Mint | the list, and a deposit's tracker: Pay from my Monero wallet (its confirmation covers the proof that follows, and says its fee) and its steps, or a payment from another wallet; proving the payment, again or by hand, and taking the late operator's collateral ask first | `records` (deposits, vaults, markets); the backend's pay flow (`monero.wallet.unlock`, `prepare_send`, `monero.wallet.review_send`, `monero.wallet.tx_key`), then its proof, one a deposit in `proofsJson`: `evidence` every 10 s until LEZ has the market's confirmations, then `prove_deposit` with the key; another wallet's payment (txid, tx key) takes the same path through `proveWithKey`. The keys are held in memory only: after a restart, the transaction id and "Ask my Monero wallet for its key" start the proof again; `submit` `claim_deposit_default` once the operator is late | — |
+| Use · Mint | the list, and a deposit's tracker: the wallets to pay from (none preselected, the vault's own reserve refused, and what opening a closed one closes), Pay, then how far the payment is on Monero and in the attestation, and Prove the payment (its confirmation says its fee); a payment from another wallet; taking the late operator's collateral ask first | `records` (deposits, vaults, markets), `use_view` (a liquidated vault's payouts); the backend's pay flow (`monero.wallet.unlock`, `prepare_send`, `monero.wallet.review_send`), which ends with the txid, then its proof, one a deposit in `proofsJson`: `evidence`, `attestation` and `headers` every 10 s until it is proven, `monero.wallet.tx_key` and `prove_deposit`; another wallet's payment (txid, and its key or none) takes the same path through `usePayment`. The keys are held in memory only: after a restart, the transaction id given there starts the proof again; `submit` `claim_deposit_default` once the operator is late | — |
 | Use · Redeem | burn for XMR, redeem from a liquidated vault, settle a vault whose operator announced its settlement, take a late operator's collateral; each asks first, with its fee | `records`, `use_view` (`liquidations`, `settlements`), `token` (your balance); `monero.wallet.receive_address` (Choose in my Monero wallet, its network checked); `submit` `request_redemption` (the address as typed or chosen, checked here); `submit` `claim_redemption_default` | — |
 | Operate · Dashboard | your vaults and where each one's approval stands (Withdraw and close while it waits), Open a vault (the markets' minimums, form, reserve wallet, confirmation, steps), and whether its reserve wallet is automated | `records` (vaults, markets: approvals and pending changes), `operate_view` (the approval's words, the minimums, what may be registered), `collateral` (your balance of each collateral), `wallet_automation`, `reserve_message`; the backend: `listReserveWallets`, `unlockReserve`, `openVault` (`monero.wallet.unlock`, `register_vault`); `monero.accounts.manage` (Grant / Revoke) |
 | Operate · Activities | what is due and its deadline; what happened | `records` (deposits, redemptions, handovers); a deposit's key image, which the node registers by itself under an open grant (the row says so; its button, `register_deposit_key_image(deposit, "")`, comes back with the reason when `wallet_automation()` has the deposit in `keyImageErrors` or a `keyImagesError`, and is greyed out without an open grant); a redemption: the backend's payout flow (`monero.wallet.unlock`, `prepare_send`, `monero.wallet.review_send`), then `evidence` until the payment is deep enough and `justify_spend` (below); justifying a reported spend needs the operator node | the node's log |

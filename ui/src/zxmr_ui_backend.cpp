@@ -25,6 +25,7 @@
 namespace {
 
 const QString kIntents = QStringLiteral("intents_module");
+const QString kZxmrModule = QStringLiteral("zxmr_module");
 const QString kUnlock = QStringLiteral("monero.wallet.unlock");
 const QString kManage = QStringLiteral("monero.accounts.manage");
 const QString kReview = QStringLiteral("monero.wallet.review_send");
@@ -48,7 +49,12 @@ constexpr int kSelectRetryMs = 4000;
 constexpr int kAsideMs = 20000;
 constexpr int kAsideRenewMs = 10000;
 constexpr int kAsideMostMs = 300000;
-// How often a payment's depth is read while its proof waits for it, and how long one read may take: it
+// How long a payment's requests wait for the person: as long as the wallet app holds one. Basecamp never opens a
+// request it cannot tie to a click, so without this the flow would hang.
+constexpr int kPersonMs = 600000;
+// How often the open wallet is read while the person switches it in the wallet app.
+constexpr int kSwitchEveryMs = 3000;
+// How often a payment's depth is read until it can be proven, and how long one read may take: it
 // asks the Monero node and LEZ.
 constexpr int kDepthEveryMs = 10000;
 constexpr int kDepthCallMs = 60000;
@@ -77,27 +83,58 @@ void ZxmrUiBackend::onContextReady()
 
 // ── Intents ──────────────────────────────────────────────────────────────
 
-void ZxmrUiBackend::ask(const QString &intent, const QJsonObject &params, Answer answer)
+quint64 ZxmrUiBackend::ask(const QString &intent, const QJsonObject &params, Answer answer, int withinMs)
 {
+    const quint64 id = ++m_askSeq;
     if (!isContextReady()) {
         answer(false, {}, QStringLiteral("unavailable"));
-        return;
+        return id;
     }
+    m_openAsks.insert(id);
+    if (withinMs > 0)
+        QTimer::singleShot(withinMs, this, [this, id, answer] {
+            if (withdraw(id)) answer(false, {}, QStringLiteral("timeout"));
+        });
     modules().bind_intents(kIntents).requestAsyncResult(intent, compact(params),
-        [this, answer, intent](logos::AsyncResult<QString> reply) {
+        [this, id, answer, intent](logos::AsyncResult<QString> reply) {
             const QJsonObject r = parse(reply.value);
-            QTimer::singleShot(0, this, [this, answer, intent, r, ok = reply.ok()] {
-                if (!ok || !r.value(QStringLiteral("ok")).toBool()) {
+            QTimer::singleShot(0, this, [this, id, answer, intent, r, ok = reply.ok()] {
+                const bool made = ok && r.value(QStringLiteral("ok")).toBool();
+                const QString handle = r.value(QStringLiteral("handle")).toString();
+                const QString receipt = r.value(QStringLiteral("receipt")).toString();
+                if (m_openAsks.count(id) == 0) {  // withdrawn before it had a handle
+                    if (made) cancelRequest(handle, receipt);
+                    return;
+                }
+                if (!made) {
                     // not_declared, or failed when over intents_module's rate.
+                    m_openAsks.erase(id);
                     answer(false, {}, ok ? errorOf(r, QStringLiteral("failed")) : QStringLiteral("unavailable"));
                     return;
                 }
-                const QString handle = r.value(QStringLiteral("handle")).toString();
-                m_asks[handle] = Pending{r.value(QStringLiteral("receipt")).toString(), answer, intent};
+                m_asks[handle] = Pending{receipt, answer, intent, id};
                 fetchResult(handle);  // it may have settled before this reply
             });
         },
         Timeout(kIntentsCallMs));
+    return id;
+}
+
+void ZxmrUiBackend::cancelRequest(const QString &handle, const QString &receipt)
+{
+    modules().bind_intents(kIntents).cancelAsyncResult(handle, receipt, [](logos::AsyncResult<QString>) {}, Timeout(kIntentsCallMs));
+}
+
+bool ZxmrUiBackend::withdraw(quint64 ask)
+{
+    if (m_openAsks.erase(ask) == 0) return false;
+    for (auto it = m_asks.begin(); it != m_asks.end(); ++it)
+        if (it->second.id == ask) {
+            cancelRequest(it->first, it->second.receipt);
+            m_asks.erase(it);
+            break;
+        }
+    return true;
 }
 
 void ZxmrUiBackend::fetchResult(const QString &handle)
@@ -112,6 +149,7 @@ void ZxmrUiBackend::fetchResult(const QString &handle)
                 auto it = m_asks.find(handle);
                 if (it == m_asks.end()) return;
                 const Answer answer = it->second.answer;
+                m_openAsks.erase(it->second.id);
                 m_asks.erase(it);
                 const QJsonObject result = r.value(QStringLiteral("result")).toObject();
                 answer(result.value(QStringLiteral("ok")).toBool(), result.value(QStringLiteral("data")).toObject(),
@@ -146,24 +184,25 @@ bool ZxmrUiBackend::busy() const
     return m_state == QStringLiteral("working") || m_state == QStringLiteral("waiting");
 }
 
-void ZxmrUiBackend::publish(const QString &step, const QString &state, const QString &error, const QString &note)
+void ZxmrUiBackend::publish(const QString &step, const QString &state, const QString &error)
 {
+    m_step = step;
     m_state = state;
     setPayJson(compact(QJsonObject{
         {QStringLiteral("deposit"), static_cast<double>(m_order.deposit)},
+        {QStringLiteral("program"), m_order.program},
         {QStringLiteral("step"), step},
         {QStringLiteral("state"), state},
         {QStringLiteral("wallet"), m_order.wallet},
         {QStringLiteral("requestId"), m_requestId},
-        {QStringLiteral("txid"), m_txid},
         {QStringLiteral("error"), error},
-        {QStringLiteral("note"), note},
     }));
 }
 
 void ZxmrUiBackend::payDeposit(QString orderJson)
 {
-    if (busy()) return;
+    // Another payment would forget one that may have gone out: it is settled first (checkSend, usePayment, dismissPay).
+    if (busy() || m_state == QStringLiteral("uncertain")) return;
     if (payoutBusy()) {
         publish(QStringLiteral("unlock"), QStringLiteral("failed"), QStringLiteral("a redemption is being paid from the wallet"));
         return;
@@ -174,59 +213,92 @@ void ZxmrUiBackend::payDeposit(QString orderJson)
     }
     ++m_flow;
     m_requestId.clear();
-    m_txid.clear();
-    unlockThenPrepare();
+    openThenPrepare();
 }
 
-void ZxmrUiBackend::unlockThenPrepare()
+QJsonObject ZxmrUiBackend::readPayWallets(const QString &reserve, const QString &network, bool duties)
 {
     auto &b = modules().phi_monero_wallet_backend;
     const QJsonObject status = parse(b.wallet_status());
-    QJsonObject wallets;
-    const QString state = status.value(QStringLiteral("state")).toString();
-    if (state != QStringLiteral("ready") && state != QStringLiteral("syncing")) wallets = parse(b.list_wallets());
-    const auto choice = zxmrpay::chooseWallet(status, wallets, m_order.network, m_order.wallet);
-    switch (choice.kind) {
-    case zxmrpay::WalletChoice::Ready:
-        m_order.wallet = choice.wallet;
+    const QString open = status.value(QStringLiteral("wallet")).toString();
+    QJsonObject receive;
+    if (zxmrvault::openProblem(status, open, network).isEmpty()) receive = parse(b.receive_info(0));
+    const QJsonObject reserves = zxmrvault::reserveWallets(status, parse(b.list_wallets()), receive, network);
+    const bool onDuty = duties && !open.isEmpty()
+        && zxmrvault::grantOn(parse(b.automation_status()), kZxmrModule, open).kind == zxmrvault::GrantCheck::Open;
+    return zxmrpay::payWallets(reserves, reserve, onDuty, m_lastPayWallet);
+}
+
+void ZxmrUiBackend::listPayWallets(QString reserve, QString network)
+{
+    if (isContextReady()) setPayWalletsJson(compact(readPayWallets(reserve, network, true)));
+}
+
+void ZxmrUiBackend::openThenPrepare()
+{
+    const QString unlock = QStringLiteral("unlock");
+    // Only what the choice needs: Basecamp opens a request within 2 s of the click.
+    const auto choice = zxmrpay::chooseWallet(readPayWallets(m_order.reserve, m_order.network, false), m_order.wallet);
+    if (choice.kind == zxmrpay::WalletChoice::Refused) {
+        publish(unlock, QStringLiteral("failed"), choice.why);
+        return;
+    }
+    if (choice.kind == zxmrpay::WalletChoice::Ready) {
         prepareSend();
         return;
-    case zxmrpay::WalletChoice::WrongNetwork:
-        m_order.wallet = choice.wallet;
-        publish(QStringLiteral("unlock"), QStringLiteral("failed"), choice.why);
-        return;
-    case zxmrpay::WalletChoice::Unavailable:
-        publish(QStringLiteral("unlock"), QStringLiteral("failed"),
-                QStringLiteral("the Monero wallet did not answer (%1): is the Monero wallet app installed?").arg(choice.why));
-        return;
-    case zxmrpay::WalletChoice::Manage:
-        // monero.accounts.manage answers on arrival, not once a wallet is open: the person opens
-        // one there, then pays again.
-        publish(QStringLiteral("unlock"), QStringLiteral("needs_wallet"), choice.why);
-        ask(kManage, {}, [](bool, const QJsonObject &, const QString &) {});
-        return;
-    case zxmrpay::WalletChoice::Unlock:
-        break;
     }
-    m_order.wallet = choice.wallet;
-    publish(QStringLiteral("unlock"), QStringLiteral("waiting"));
+    if (choice.kind == zxmrpay::WalletChoice::Switch) {
+        askSwitch();
+        return;
+    }
+    publish(unlock, QStringLiteral("waiting"));
     const quint64 flow = m_flow;
-    ask(kUnlock, QJsonObject{{QStringLiteral("wallet"), choice.wallet}},
-        [this, flow](bool ok, const QJsonObject &, const QString &error) {
+    m_ask = ask(kUnlock, QJsonObject{{QStringLiteral("wallet"), m_order.wallet}},
+        [this, flow, unlock](bool ok, const QJsonObject &, const QString &error) {
             if (flow != m_flow) return;
             if (!ok) {
-                publish(QStringLiteral("unlock"),
-                        error == QStringLiteral("cancelled") ? QStringLiteral("cancelled") : QStringLiteral("failed"), error);
+                publish(unlock, error == QStringLiteral("cancelled") ? QStringLiteral("cancelled") : QStringLiteral("failed"),
+                        zxmrpay::walletProblem(error));
                 return;
             }
-            const QJsonObject st = parse(modules().phi_monero_wallet_backend.wallet_status());
-            const QString s = st.value(QStringLiteral("state")).toString();
-            if (s != QStringLiteral("ready") && s != QStringLiteral("syncing")) {
-                publish(QStringLiteral("unlock"), QStringLiteral("failed"), QStringLiteral("the wallet did not open"));
-                return;
-            }
-            prepareSend();
-        });
+            const QJsonObject wallets = readPayWallets(m_order.reserve, m_order.network, true);
+            setPayWalletsJson(compact(wallets));
+            const auto now = zxmrpay::chooseWallet(wallets, m_order.wallet);
+            // The review is another request, and Basecamp opens one a click: the person pays with the next.
+            if (now.kind == zxmrpay::WalletChoice::Ready) publish(unlock, QStringLiteral("ok"));
+            else publish(unlock, QStringLiteral("failed"), now.why.isEmpty() ? QStringLiteral("the wallet did not open") : now.why);
+        },
+        kPersonMs);
+}
+
+// monero.accounts.manage answers once the wallet app is forward, not once a wallet is open: that is read.
+void ZxmrUiBackend::askSwitch()
+{
+    publish(QStringLiteral("unlock"), QStringLiteral("waiting"));
+    const quint64 flow = m_flow;
+    m_ask = ask(kManage, {}, [this, flow](bool ok, const QJsonObject &, const QString &error) {
+        if (flow != m_flow || ok) return;
+        publish(QStringLiteral("unlock"), error == QStringLiteral("cancelled") ? QStringLiteral("cancelled") : QStringLiteral("failed"),
+                zxmrpay::walletProblem(error));
+    });
+    awaitSwitch(flow, QDateTime::currentMSecsSinceEpoch() + kPersonMs);
+}
+
+void ZxmrUiBackend::awaitSwitch(quint64 flow, qint64 until)
+{
+    QTimer::singleShot(kSwitchEveryMs, this, [this, flow, until] {
+        if (flow != m_flow || m_state != QStringLiteral("waiting")) return;
+        const QJsonObject wallets = readPayWallets(m_order.reserve, m_order.network, true);
+        setPayWalletsJson(compact(wallets));
+        if (zxmrpay::chooseWallet(wallets, m_order.wallet).kind == zxmrpay::WalletChoice::Ready) {
+            publish(QStringLiteral("unlock"), QStringLiteral("ok"));
+        } else if (QDateTime::currentMSecsSinceEpoch() > until) {
+            withdraw(m_ask);
+            publish(QStringLiteral("unlock"), QStringLiteral("failed"), zxmrpay::walletProblem(QStringLiteral("timeout")));
+        } else {
+            awaitSwitch(flow, until);
+        }
+    });
 }
 
 void ZxmrUiBackend::prepareSend()
@@ -248,27 +320,35 @@ void ZxmrUiBackend::prepareSend()
     // Right away: a preview expires 120 s after it is built.
     publish(QStringLiteral("review"), QStringLiteral("waiting"));
     const quint64 flow = m_flow;
-    ask(kReview, QJsonObject{{QStringLiteral("requestId"), m_requestId},
+    m_ask = ask(kReview, QJsonObject{{QStringLiteral("requestId"), m_requestId},
                              {QStringLiteral("exactAmount"), zxmrpay::xmrOf(m_order.amount)}},
         [this, flow](bool ok, const QJsonObject &data, const QString &error) {
             if (flow == m_flow) reviewed(ok, data, error);
-        });
+        },
+        kPersonMs);
 }
 
 void ZxmrUiBackend::reviewed(bool ok, const QJsonObject &data, const QString &error)
 {
     // On a refusal, what the send itself says: failed is no proof nothing was sent.
     const QJsonObject status = ok ? QJsonObject{} : parse(modules().phi_monero_wallet_backend.send_status(m_requestId));
-    const auto outcome = zxmrpay::afterReview(ok, data.value(QStringLiteral("txids")), error, status);
-    if (outcome.cancel) modules().phi_monero_wallet_backend.cancel_send(m_requestId);
+    auto outcome = zxmrpay::afterReview(ok, data.value(QStringLiteral("txids")), error, status);
+    // A send the wallet would not cancel is on its way out.
+    if (outcome.cancel
+        && !parse(modules().phi_monero_wallet_backend.cancel_send(m_requestId)).value(QStringLiteral("ok")).toBool())
+        outcome = {zxmrpay::ReviewOutcome::Uncertain, {}, QStringLiteral("the wallet did not cancel the send"), false};
     switch (outcome.kind) {
     case zxmrpay::ReviewOutcome::Sent:
-        m_txid = outcome.txid;
-        askKey();
+        // The wallet's part is over: another payment can be made while this one is proven.
+        m_lastPayWallet = m_order.wallet;
+        m_state.clear();
+        track(m_order, outcome.txid, QString());
+        dismissPay();
         return;
     case zxmrpay::ReviewOutcome::NotSent:
         publish(QStringLiteral("review"),
-                error == QStringLiteral("cancelled") ? QStringLiteral("cancelled") : QStringLiteral("failed"), outcome.why);
+                error == QStringLiteral("cancelled") ? QStringLiteral("cancelled") : QStringLiteral("failed"),
+                outcome.why == error ? zxmrpay::walletProblem(error) : outcome.why);
         return;
     case zxmrpay::ReviewOutcome::Uncertain:
         publish(QStringLiteral("review"), QStringLiteral("uncertain"), outcome.why);
@@ -282,58 +362,35 @@ void ZxmrUiBackend::checkSend()
     reviewed(false, {}, QStringLiteral("failed"));
 }
 
-void ZxmrUiBackend::proveTxid(QString orderJson, QString txid)
+void ZxmrUiBackend::cancelPay()
 {
-    if (busy()) return;
-    const QString t = zxmrpay::txidOf(txid);
-    if (!readOrder(orderJson, &m_order) || t.isEmpty()) {
-        publish(QStringLiteral("txkey"), QStringLiteral("failed"), QStringLiteral("bad order or transaction id"));
-        return;
-    }
-    ++m_flow;
-    m_requestId.clear();
-    m_txid = t;
-    askKey();
-}
-
-void ZxmrUiBackend::askTxKey()
-{
-    if (busy() || m_txid.isEmpty()) return;
-    askKey();
-}
-
-void ZxmrUiBackend::askKey()
-{
-    publish(QStringLiteral("txkey"), QStringLiteral("waiting"));
-    QJsonObject params{{QStringLiteral("txid"), m_txid}};
-    if (!m_order.wallet.isEmpty()) params.insert(QStringLiteral("wallet"), m_order.wallet);
-    const quint64 flow = m_flow;
-    ask(kTxKey, params, [this, flow](bool ok, const QJsonObject &data, const QString &error) {
-        if (flow != m_flow) return;
-        const QString key = data.value(QStringLiteral("txKey")).toString();
-        if (!ok || !zxmrpay::isTxKey(key) || zxmrpay::txidOf(data.value(QStringLiteral("txid")).toString()) != m_txid) {
-            // Paid, not provable yet: the txid is all a second ask needs.
-            publish(QStringLiteral("txkey"),
-                    error == QStringLiteral("cancelled") ? QStringLiteral("cancelled") : QStringLiteral("failed"),
-                    ok ? QStringLiteral("the wallet's answer is not this transaction's key") : error);
-            return;
-        }
-        // The wallet's part is over: the proof goes on by itself, and another payment can be made.
-        startProof(m_order, m_txid, key);
-        m_state.clear();
-        dismissPay();
-    });
+    if (m_state != QStringLiteral("waiting")) return;
+    withdraw(m_ask);
+    const QString cancelled = QStringLiteral("cancelled");
+    if (m_step == QStringLiteral("review")) reviewed(false, {}, cancelled);
+    else publish(m_step, cancelled, cancelled);
 }
 
 // ── Proving a deposit's payment ──────────────────────────────────────────
 
-void ZxmrUiBackend::startProof(const Order &order, const QString &txid, const QString &key)
+void ZxmrUiBackend::usePayment(QString orderJson, QString txid, QString txKey)
+{
+    Order order;
+    const QString t = zxmrpay::txidOf(txid), key = txKey.trimmed();
+    if (!readOrder(orderJson, &order) || t.isEmpty() || (!key.isEmpty() && !zxmrpay::isTxKey(key))) return;
+    const auto it = m_proofs.find(order.deposit);
+    if (it != m_proofs.end() && it->second.txid == t) order.wallet = it->second.order.wallet;
+    track(order, t, key);
+    if (m_state == QStringLiteral("uncertain") && order.deposit == m_order.deposit && order.program == m_order.program) dismissPay();
+}
+
+void ZxmrUiBackend::track(const Order &order, const QString &txid, const QString &key)
 {
     // One is being sent: a second would be refused, and hide that the first landed.
     if (isProving(order.deposit)) return;
-    const Proof proof{order, txid, key, ++m_proofFlow};
-    m_proofs[order.deposit] = proof;
-    awaitDepth(proof);
+    forgetProof(order.deposit);
+    m_proofs[order.deposit] = Proof{order, txid, key, ++m_proofFlow, 0, {}};
+    readProgress(order.deposit, m_proofFlow);
 }
 
 bool ZxmrUiBackend::isProving(qulonglong deposit) const
@@ -346,30 +403,37 @@ bool ZxmrUiBackend::isProving(qulonglong deposit) const
 void ZxmrUiBackend::forgetProof(qulonglong deposit)
 {
     if (isProving(deposit)) return;
-    m_proofs.erase(deposit);
-    m_proofsShown.remove(QString::number(deposit));
+    dropProof(deposit);
     setProofsJson(compact(m_proofsShown));
+}
+
+void ZxmrUiBackend::dropProof(qulonglong deposit)
+{
+    const auto it = m_proofs.find(deposit);
+    if (it != m_proofs.end()) {
+        withdraw(it->second.ask);
+        m_proofs.erase(it);
+    }
+    m_proofsShown.remove(QString::number(deposit));
 }
 
 void ZxmrUiBackend::keepProofs(QString program)
 {
     // Another bridge gives the same numbers to other deposits: nothing of the last one's may be shown or sent there.
     for (const QString &deposit : m_proofsShown.keys())
-        if (m_proofsShown.value(deposit).toObject().value(QStringLiteral("program")).toString() != program) {
-            m_proofs.erase(deposit.toULongLong());
-            m_proofsShown.remove(deposit);
-        }
+        if (m_proofsShown.value(deposit).toObject().value(QStringLiteral("program")).toString() != program)
+            dropProof(deposit.toULongLong());
     setProofsJson(compact(m_proofsShown));
 }
 
-bool ZxmrUiBackend::isProof(qulonglong deposit, quint64 flow) const
+ZxmrUiBackend::Proof *ZxmrUiBackend::proofOf(qulonglong deposit, quint64 flow)
 {
     const auto it = m_proofs.find(deposit);
-    return it != m_proofs.end() && it->second.flow == flow;
+    return it != m_proofs.end() && it->second.flow == flow ? &it->second : nullptr;
 }
 
 void ZxmrUiBackend::publishProof(const Proof &proof, const QString &step, const QString &state, const QString &error,
-                                 const QString &note, int confirmations)
+                                 const QString &note)
 {
     m_proofsShown.insert(QString::number(proof.order.deposit), QJsonObject{
         {QStringLiteral("deposit"), static_cast<double>(proof.order.deposit)},
@@ -378,58 +442,105 @@ void ZxmrUiBackend::publishProof(const Proof &proof, const QString &step, const 
         {QStringLiteral("state"), state},
         {QStringLiteral("wallet"), proof.order.wallet},
         {QStringLiteral("txid"), proof.txid},
-        {QStringLiteral("confirmations"), confirmations},
-        {QStringLiteral("needed"), proof.order.confirmations},
+        {QStringLiteral("ready"), proof.progress.ready},
+        {QStringLiteral("hasKey"), !proof.key.isEmpty()},
+        {QStringLiteral("monero"), proof.progress.monero},
+        {QStringLiteral("counted"), proof.progress.counted},
+        {QStringLiteral("hint"), proof.progress.hint},
         {QStringLiteral("error"), error},
         {QStringLiteral("note"), note},
     });
     setProofsJson(compact(m_proofsShown));
 }
 
-// A proof sent before the attestation has the payment deep enough is refused, so its depth is read until it is.
-void ZxmrUiBackend::awaitDepth(const Proof &proof)
+// A proof sent before the attestation has the payment deep enough is refused, so its progress is read until it is proven.
+void ZxmrUiBackend::readProgress(qulonglong deposit, quint64 flow)
 {
-    const QString key = QString::number(proof.order.deposit);
+    const Proof *p = proofOf(deposit, flow);
+    if (!p) return;
+    const QString key = QString::number(deposit);
     // What the last read said stays until this one answers.
-    if (m_proofsShown.value(key).toObject().value(QStringLiteral("step")).toString() != QStringLiteral("confirm")
-        || m_proofsShown.value(key).toObject().value(QStringLiteral("txid")).toString() != proof.txid)
-        publishProof(proof, QStringLiteral("confirm"), QStringLiteral("working"));
-    modules().monero_attestation_module.evidenceAsyncResult(proof.txid,
-        [this, proof](logos::AsyncResult<QString> r) {
-            const auto depth = zxmrpay::depthOf(r.ok(), zxmrvault::decodeReply(r.value), proof.order.confirmations);
-            QTimer::singleShot(0, this, [this, proof, depth] {
-                if (!isProof(proof.order.deposit, proof.flow)) return;
-                if (depth.ready) {
-                    proveNow(proof);
-                    return;
-                }
-                // A read that failed says nothing new of the depth.
-                const int known = m_proofsShown.value(QString::number(proof.order.deposit)).toObject().value(QStringLiteral("confirmations")).toInt(-1);
-                publishProof(proof, QStringLiteral("confirm"), QStringLiteral("working"), QString(), depth.why,
-                             depth.why.isEmpty() ? depth.confirmations : known);
-                QTimer::singleShot(kDepthEveryMs, this, [this, proof] {
-                    if (isProof(proof.order.deposit, proof.flow)) awaitDepth(proof);
-                });
-            });
+    if (!m_proofsShown.contains(key)) publishProof(*p, QStringLiteral("confirm"), QStringLiteral("working"));
+    const Order order = p->order;
+    modules().monero_attestation_module.evidenceAsyncResult(p->txid,
+        [this, deposit, flow, order](logos::AsyncResult<QString> e) {
+            const auto payment = zxmrpay::paymentOf(e.ok(), zxmrvault::decodeReply(e.value));
+            if (!payment.error.isEmpty() || !payment.inBlock || payment.counted >= order.confirmations) {
+                showProgress(deposit, flow, payment, {}, {});
+                return;
+            }
+            modules().monero_attestation_module.attestationAsyncResult(QString(),
+                [this, deposit, flow, order, payment](logos::AsyncResult<QString> a) {
+                    const QJsonObject root = zxmrvault::decodeReply(a.value);
+                    const auto heights = zxmrpay::heightsOf(payment, order.confirmations, root);
+                    modules().monero_attestation_module.headersAsyncResult(QString(), heights.from, heights.to,
+                        [this, deposit, flow, payment, root](logos::AsyncResult<QString> h) {
+                            showProgress(deposit, flow, payment, root, zxmrvault::decodeReply(h.value));
+                        },
+                        Timeout(kDepthCallMs));
+                },
+                Timeout(kDepthCallMs));
         },
         Timeout(kDepthCallMs));
+}
+
+void ZxmrUiBackend::showProgress(qulonglong deposit, quint64 flow, const zxmrpay::Payment &payment,
+                                 const QJsonObject &attestation, const QJsonObject &headers)
+{
+    QTimer::singleShot(0, this, [this, deposit, flow, payment, attestation, headers] {
+        Proof *p = proofOf(deposit, flow);
+        if (!p) return;
+        // A read that failed says nothing new of the depth.
+        if (payment.error.isEmpty())
+            p->progress = zxmrpay::progressOf(payment, p->order.confirmations, p->order.network, attestation, headers,
+                                              QDateTime::currentMSecsSinceEpoch());
+        const QJsonObject shown = m_proofsShown.value(QString::number(deposit)).toObject();
+        const QString step = shown.value(QStringLiteral("step")).toString();
+        if (step == QStringLiteral("confirm"))
+            publishProof(*p, step, p->progress.ready ? QStringLiteral("ready") : QStringLiteral("working"), QString(), payment.error);
+        else if (!isProving(deposit))  // the key was asked for, or the proof refused: that stays said
+            publishProof(*p, step, shown.value(QStringLiteral("state")).toString(), shown.value(QStringLiteral("error")).toString());
+        QTimer::singleShot(kDepthEveryMs, this, [this, deposit, flow] { readProgress(deposit, flow); });
+    });
 }
 
 void ZxmrUiBackend::prove(qulonglong deposit)
 {
     const auto it = m_proofs.find(deposit);
-    if (it == m_proofs.end()) return;
-    if (m_proofsShown.value(QString::number(deposit)).toObject().value(QStringLiteral("state")).toString() == QStringLiteral("working")) return;
-    const Proof again = it->second;
-    startProof(again.order, again.txid, again.key);
+    if (it == m_proofs.end() || !it->second.progress.ready) return;
+    const QString state = m_proofsShown.value(QString::number(deposit)).toObject().value(QStringLiteral("state")).toString();
+    if (state == QStringLiteral("working") || state == QStringLiteral("waiting")) return;
+    Proof &proof = it->second;
+    if (!proof.key.isEmpty()) {
+        proveNow(proof);
+        return;
+    }
+    publishProof(proof, QStringLiteral("key"), QStringLiteral("waiting"));
+    QJsonObject params{{QStringLiteral("txid"), proof.txid}};
+    if (!proof.order.wallet.isEmpty()) params.insert(QStringLiteral("wallet"), proof.order.wallet);
+    const quint64 flow = proof.flow;
+    proof.ask = ask(kTxKey, params,
+        [this, deposit, flow](bool ok, const QJsonObject &data, const QString &error) {
+            Proof *p = proofOf(deposit, flow);
+            if (!p) return;
+            const QString key = data.value(QStringLiteral("txKey")).toString();
+            if (ok && zxmrpay::isTxKey(key) && zxmrpay::txidOf(data.value(QStringLiteral("txid")).toString()) == p->txid) {
+                p->key = key;
+                proveNow(*p);
+                return;
+            }
+            publishProof(*p, QStringLiteral("key"),
+                         error == QStringLiteral("cancelled") ? QStringLiteral("cancelled") : QStringLiteral("failed"),
+                         ok ? QStringLiteral("the wallet's answer is not this transaction's key") : zxmrpay::walletProblem(error));
+        },
+        kPersonMs);
 }
 
-void ZxmrUiBackend::proveWithKey(QString orderJson, QString txid, QString txKey)
+void ZxmrUiBackend::cancelProve(qulonglong deposit)
 {
-    Order order;
-    const QString t = zxmrpay::txidOf(txid), k = txKey.trimmed();
-    if (!readOrder(orderJson, &order) || t.isEmpty() || !zxmrpay::isTxKey(k)) return;
-    startProof(order, t, k);
+    const auto it = m_proofs.find(deposit);
+    if (it != m_proofs.end() && withdraw(it->second.ask))
+        publishProof(it->second, QStringLiteral("key"), QStringLiteral("cancelled"), QStringLiteral("cancelled"));
 }
 
 void ZxmrUiBackend::proveNow(const Proof &proof)
@@ -443,7 +554,7 @@ void ZxmrUiBackend::proveNow(const Proof &proof)
                 [reply](logos::AsyncResult<QString> r) { reply(r.ok(), zxmrvault::decodeReply(r.value)); },
                 Timeout(zxmrjob::kStartMs));
         },
-        [this, proof] { return isProof(proof.order.deposit, proof.flow); },
+        [this, proof] { return proofOf(proof.order.deposit, proof.flow) != nullptr; },
         [this, proof](const QString &note) { publishProof(proof, QStringLiteral("prove"), QStringLiteral("working"), QString(), note); },
         [this, proof](bool answered, const QJsonObject &r) {
             if (!answered)
@@ -462,7 +573,6 @@ void ZxmrUiBackend::dismissPay()
     if (busy()) return;
     ++m_flow;
     m_requestId.clear();
-    m_txid.clear();
     m_state.clear();
     setPayJson(QString());
 }
@@ -979,7 +1089,8 @@ void ZxmrUiBackend::dropSelectIntent()
             ++it;
             continue;
         }
-        modules().bind_intents(kIntents).cancelAsyncResult(it->first, it->second.receipt, [](logos::AsyncResult<QString>) {}, Timeout(kIntentsCallMs));
+        cancelRequest(it->first, it->second.receipt);
+        m_openAsks.erase(it->second.id);
         it = m_asks.erase(it);
     }
 }
@@ -1085,10 +1196,6 @@ void ZxmrUiBackend::checkAutomation(QString wallet)
 // phi_monero_wallet_backend's automation (sign_message on a wallet granted to zxmr_module, open): the
 // wallet's owner granted it in the wallet app, and no password crosses zXMR. Without that grant
 // register_vault would need the password, which this backend never asks for.
-
-namespace {
-const QString kZxmrModule = QStringLiteral("zxmr_module");
-}
 
 bool ZxmrUiBackend::vaultBusy() const
 {

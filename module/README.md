@@ -125,7 +125,8 @@ their strings on the configured network. `u64`s stay numbers.
   payouts start (`liquidation.at + max_chain_lag + payment_grace`, later if the attestation was behind,
   at most `removal_notice` more), the warning not to move the reserve until then, and `sweep`. `use_view`
   answers a holder `liquidations[vault]` with `payouts.text` and `redeem.reason` (greyed until payouts
-  start), and `settlements[vault]` for a vault whose operator announced a settlement that nobody settled: `line`,
+  start), `payouts[vault]` for every liquidated vault (a deposit paid to one is proven once they start), and
+  `settlements[vault]` for a vault whose operator announced a settlement that nobody settled: `line`,
   `price` (the price now), and `settle` (`detail`: what it does, the LEZ fee and that waiting lets the operator
   pick; `reason` until a price posted after the announcement plus the delay exists and is fresh). Curate's
   `curate_view` offers it in `vaults[id].actions.settleExit` and `curate_plan("settle_exit")` plans it as the

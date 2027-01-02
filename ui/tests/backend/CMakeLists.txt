@@ -17,7 +17,8 @@ foreach(t pay_logic payout_logic relay_logic vault_logic read_logic open_logic j
     target_compile_options(${t}_test PRIVATE -Wall -Wextra -Werror)
 endforeach()
 # A redemption's payment reads amounts as a deposit's does.
-target_sources(payout_logic_test PRIVATE ../../src/pay_logic.cpp)
+target_sources(payout_logic_test PRIVATE ../../src/pay_logic.cpp ../../src/time_logic.cpp)
+target_sources(pay_logic_test PRIVATE ../../src/time_logic.cpp)
 # The grant texts word their times with the time zone helper.
 target_sources(grant_logic_test PRIVATE ../../src/time_logic.cpp)
 # What the top of a role's page asks next; its test also checks the answers the QML tests read.

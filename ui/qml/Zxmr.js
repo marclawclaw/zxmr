@@ -66,13 +66,11 @@ function parseOr(json, fallback) {
     try { return JSON.parse(json) } catch (e) { return fallback }
 }
 
-// The pay-and-prove flow (zxmr_ui's payJson, then its proofsJson) as the deposit tracker shows
-// it: a row per step, each "done", "now", "todo", "failed" or "wait" (on the
-// person), and what the person can do next. `p` is the flow or null.
+// Paying a deposit (zxmr_ui's payJson) as its page shows it: a row per step, each "done", "now",
+// "todo", "failed" or "wait" (on the person). `p` is the flow or null.
 function payRows(p) {
-    var steps = ["unlock", "prepare", "review", "txkey", "confirm", "prove"]
+    var steps = ["unlock", "prepare", "review"]
     var at = p ? steps.indexOf(p.step) : -1
-    if (p && p.step === "done") at = steps.length
     var rows = []
     for (var i = 0; i < steps.length; ++i) {
         var st = i < at ? "done" : i > at ? "todo"
@@ -84,18 +82,11 @@ function payRows(p) {
     return rows
 }
 
-// What the person may do with a flow that stopped: "pay" (again: nothing
-// was sent), "check" (it may have gone out), "key" (paid; ask for the key
-// again), "prove" (prove again), "manage" (open a wallet
-// in the wallet app, then pay), or "" (nothing: it is running or done).
+// What the person may do about paying: "pay" (nothing was sent), "check" (it may have gone out), or "" (it is running).
 function payNext(p) {
     if (!p) return "pay"
-    if (p.state === "working" || p.state === "waiting" || p.state === "ok") return ""
-    if (p.state === "uncertain") return "check"
-    if (p.state === "needs_wallet") return "manage"
-    if (p.step === "txkey") return "key"
-    if (p.step === "prove") return "prove"
-    return "pay"
+    if (p.state === "working" || p.state === "waiting") return ""
+    return p.state === "uncertain" ? "check" : "pay"
 }
 
 // monero.wallet.receive_address's answer `a` for a redemption on `network`

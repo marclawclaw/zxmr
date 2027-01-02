@@ -1222,6 +1222,7 @@ impl<B: Backends> Service<B> {
             Ok(json!({
                 "liquidations": crate::exits::liquidations(&records, &env),
                 "settlements": crate::exits::settlements(&records, &env),
+                "payouts": crate::exits::all_payouts(&records, &env),
             }))
         };
         reply_value(run())

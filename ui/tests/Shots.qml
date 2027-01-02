@@ -31,18 +31,25 @@ Window {
     // Optional: only the screens whose name matches this pattern.
     readonly property var only: args.length > 2 ? new RegExp(args[2]) : null
 
-    // Paying deposit 17 from the Monero wallet app, as zxmr_ui's backend
-    // reports it (payJson): waiting on the person's review, a payment that
-    // may have gone out, paid with its key declined, paid with the proof
-    // refused.
+    // Paying deposit 17 from the Monero wallet app (payJson), then proving it (proofsJson), as zxmr_ui's backend
+    // reports them: waiting on the person's review, a payment that may have gone out, one being counted, one ready
+    // to prove, its key asked and declined, its proof refused.
     readonly property string paidTx: "4a1f0c6f6b2d8e3a9c5b7d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a"
     readonly property var pays: ({
-        review: { deposit: 17, step: "review", state: "waiting", wallet: "main", requestId: "s4", txid: "", error: "" },
-        uncertain: { deposit: 17, step: "review", state: "uncertain", wallet: "main", requestId: "s4", txid: "", error: "the send is committing" },
-        key: { deposit: 17, step: "txkey", state: "cancelled", wallet: "main", requestId: "s4", txid: paidTx, error: "cancelled" },
-        confirm: { deposit: 17, step: "confirm", state: "working", wallet: "main", requestId: "s4", txid: paidTx, error: "", confirmations: 1, needed: 3 },
-        prove: { deposit: 17, step: "prove", state: "failed", wallet: "main", requestId: "s4", txid: paidTx,
-                 error: "monero_attestation_module: the transaction has 3 confirmations, 10 needed" }
+        review: { deposit: 17, step: "review", state: "waiting", wallet: "main", requestId: "s4", error: "" },
+        uncertain: { deposit: 17, step: "review", state: "uncertain", wallet: "main", requestId: "s4", error: "the send is committing" }
+    })
+    function proven(step, state, extra) {
+        return Object.assign({ deposit: 17, step: step, state: state, wallet: "main", txid: paidTx, hasKey: false, ready: step !== "confirm" || state === "ready", monero: "Block 1692 · 8 confirmations",
+                               counted: "3 of 3 · ready to prove", hint: "", error: "", note: "" }, extra || {})
+    }
+    readonly property var proofs: ({
+        confirm: proven("confirm", "working", { monero: "Block 1692 · 5 confirmations", counted: "2 of 3 · ready in about 1 min",
+            hint: "zXMR counts a block once it's attested on LEZ, about 5 min after it's mined. Your Monero wallet's own count, out of 10, is for spending." }),
+        ready: proven("confirm", "ready"),
+        asked: proven("key", "waiting"),
+        key: proven("key", "cancelled", { error: "cancelled" }),
+        prove: proven("prove", "failed", { hasKey: true, error: "monero_attestation_module: the transaction has 3 confirmations, 10 needed" })
     })
 
     // Every screen at a desktop width beside the sidebar, and at a phone's
@@ -63,6 +70,8 @@ Window {
         { name: "use-deposit-uncertain", screen: "deposit/17", pay: "uncertain", height: 1300 },
         { name: "use-deposit-key", screen: "deposit/17", pay: "key", height: 1300 },
         { name: "use-deposit-confirm", screen: "deposit/17", pay: "confirm", height: 1300 },
+        { name: "use-deposit-ready", screen: "deposit/17", pay: "ready", height: 1300 },
+        { name: "use-deposit-asked", screen: "deposit/17", pay: "asked", height: 1300 },
         { name: "use-deposit-prove", screen: "deposit/17", pay: "prove", height: 1300 },
         { name: "use-deposits", screen: "deposits", height: 700 },
         { name: "use-redeem", screen: "redeem", height: 1000 },
@@ -256,7 +265,7 @@ Window {
         if (s.stake) staked(f, s.stake)
         if (s.auto) autoRelay(f, s.auto)
         if (s.reserve) reserve(f, s.reserve)
-        if (s.pay) f.walletApp = ["confirm", "prove"].includes(s.pay) ? { proofs: { 17: pays[s.pay] } } : { pay: pays[s.pay] }
+        if (s.pay) f.walletApp = Object.assign({}, f.walletApp, proofs[s.pay] ? { proofs: { 17: proofs[s.pay] } } : { pay: pays[s.pay] })
         if (s.manual) f.calls.wallet_automation = { available: true, module: "zxmr_module", grants: [], wallet: null,
                                                     error: "zxmr_module has no automation grant in phi_monero_wallet_backend" }
         if (gaps) delete f.extras

@@ -369,7 +369,8 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// The Use pages' logic for a holder of a market's zXMR (`exits.rs`), from the records last read:
     /// `{ liquidations: { "<vault>": { vault, market, issued, line, payouts, redeem: { text, reason, open } } } }`,
     /// the liquidated vaults with zXMR left to redeem from, each with when payouts start (`payouts.text`) and, when
-    /// redeeming is not open yet, why (`redeem.reason`). `request_json` is `{}`; `env_json` as for `curate_view`.
+    /// redeeming is not open yet, why (`redeem.reason`). Also `payouts: { "<vault>": { state, earliest, latest, text } }`
+    /// for every liquidated vault: a deposit paid to one is proven once they start. `request_json` is `{}`; `env_json` as for `curate_view`.
     fn use_view(&self, request_json: String, env_json: String) -> String;
     /// The whole bridge at a glance (`overview.rs`), from the records last read, over every market, vault and
     /// operator: zXMR minted, burned and in circulation with its history in the order of the requests, the

@@ -1705,6 +1705,14 @@
     { "name": "cold", "label": "", "address": "41jZTxZwkdXPMNcvBEMFTwBupMzLKzoMxBxsNzdKvu4wfDRffcAF6GU2vzWDqLa4gxgeMkdqkRNFj85fc3Ts6dJZPuoydKm", "open": false }
    ]
   },
+  "payWallets": {
+   "state": "ok", "error": "",
+   "wallets": [
+    { "name": "reserve-north", "label": "North", "open": true, "last": false, "reason": "This is the vault's reserve: paying from it to itself does nothing.", "opening": "" },
+    { "name": "main", "label": "", "open": false, "last": true, "reason": "", "opening": "Opening main closes reserve-north; the vault's duties wait until you reopen it.", "closes": "reserve-north" },
+    { "name": "cold", "label": "", "open": false, "last": false, "reason": "", "opening": "Opening cold closes reserve-north; the vault's duties wait until you reopen it.", "closes": "reserve-north" }
+   ]
+  },
   "balance": { "state": "ok", "wallet": "reserve-north", "balanceXmr": "4102.5", "unlockedXmr": "4100", "error": "" }
  },
  "extras": {
