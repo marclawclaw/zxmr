@@ -136,7 +136,7 @@ pub struct Known {
 }
 
 /// "1", "1 and 4", "1, 5 and 8".
-fn join_and(items: &[String]) -> String {
+pub(crate) fn join_and(items: &[String]) -> String {
     match items {
         [] => String::new(),
         [one] => one.clone(),

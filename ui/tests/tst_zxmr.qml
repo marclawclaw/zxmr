@@ -1608,7 +1608,10 @@ Item {
             tryVerify(() => bar.dialog.opened, 2000)
             // Straight to the account the wallet named; no list to pick from was read, and nothing was asked of the module before.
             tryVerify(() => calls.some(c => c.m === "account_change"), 2000)
-            compare(calls.find(c => c.m === "account_change").a, ["curator", acct1])
+            // The module is given the wallet's entry to check too, so what it says names the account by its label.
+            const checked = calls.find(c => c.m === "account_change").a
+            compare(checked[0], "curator")
+            compare(JSON.parse(checked[1]), entry)
             tryVerify(() => calls.some(c => c.m === "choose_account"), 2000)
             const chosen = calls.find(c => c.m === "choose_account").a
             compare(chosen[0], "curator")
@@ -2168,7 +2171,7 @@ Item {
         // A change that leaves something behind says what, and waits for the person.
         function test_a_change_that_leaves_something_behind_waits_for_the_person() {
             const f = top.loadFixture()
-            const warn = "2 markets are curated by 3eHkM3…11jV: they stay with 3eHkM3…11jV, and only 3eHkM3…11jV can change them."
+            const warn = "You curate zXMR-1 and zXMR-2 as Main (3eHkM3…11jV). If you switch to Curator (BDrX4t…HKUz), you can't manage them from here until you switch back. Nothing moves: the markets stay with Main."
             f.calls.account_change = { curator: { warnings: [warn] } }
             const view = loaded(f)
             const calls = []
