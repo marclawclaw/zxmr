@@ -1228,6 +1228,8 @@ void ZxmrUiBackend::registerNow()
 {
     publishVault(QStringLiteral("sign"), QStringLiteral("working"));
     const quint64 flow = m_vaultFlow;
+    // Kept for when zxmr_module stops answering: that reply does not say how far the job was.
+    const auto sent = std::make_shared<bool>(false);
     // register_vault is a job, followed as prove_deposit is (proveNow).
     followJob(
         [this, v = m_vault](JobReply reply) {
@@ -1238,13 +1240,14 @@ void ZxmrUiBackend::registerNow()
                 Timeout(zxmrjob::kStartMs));
         },
         [this, flow] { return flow == m_vaultFlow; },
-        [this](const QString &note, bool sending) {
+        [this, sent](const QString &note, bool sending) {
+            *sent = sending;
             publishVault(sending ? QStringLiteral("send") : QStringLiteral("sign"), QStringLiteral("working"), QString(), note);
         },
-        [this](bool answered, const QJsonObject &r) {
+        [this, sent](bool answered, const QJsonObject &r) {
             const auto done = zxmrvault::afterRegister(answered, r);
             if (done.ok) publishVault(QStringLiteral("done"), QStringLiteral("ok"), QString(), r.value(QStringLiteral("sent")).toString());
-            else publishVault(done.sending ? QStringLiteral("send") : QStringLiteral("sign"), QStringLiteral("failed"), done.error,
+            else publishVault(done.sending || *sent ? QStringLiteral("send") : QStringLiteral("sign"), QStringLiteral("failed"), done.error,
                               QString(), done.refusal, done.unsure);
         });
 }

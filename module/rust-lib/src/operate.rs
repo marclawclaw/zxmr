@@ -422,7 +422,7 @@ mod tests {
             short.plain(),
             format!(
                 "Not enough LGO. Account {} holds 1,000 LGO. Opening this vault locks 1,000 LGO and pays a fee of about \
-                 0.024 LGO. Lock at most 999.96 LGO, or add LGO to the account. Nothing was sent, and nothing was charged.",
+                 0.024 LGO. Lock at most 999.96 LGO, or add LGO to the account. This transaction was not sent and cost nothing.",
                 crate::account_short(APPLICANT)
             )
         );

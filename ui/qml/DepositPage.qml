@@ -110,7 +110,7 @@ Page {
             return { severity: LogosNotice.Warning, title: qsTr("Paid, not proven yet"),
                      text: qsTr("Sent in %1, but its key was not shared (%2). The key is what proves the payment; ask for it again.").arg(Z.short(f.txid, 8)).arg(f.state === "cancelled" ? qsTr("declined") : err) }
         return { severity: LogosNotice.Warning, title: qsTr("Paid, not proven yet"),
-                 text: qsTr("Sent in %1. The proof was refused: %2. You can prove it again.").arg(Z.short(f.txid, 8)).arg(err) }
+                 text: qsTr("Sent in %1. The proof was refused: %2. You can prove it again.").arg(Z.short(f.txid, 8)).arg(err.replace(/\.$/, "")) }
     }
 
     canGoBack: deposit !== null

@@ -14,7 +14,8 @@ use crate::{account_short, address, wallet_refused_with};
 pub const REFUSED: &str = "Refused by LEZ, nothing was sent: ";
 const TECHNICAL: &str = "\nTechnical details: ";
 const NOT_ENOUGH: &str = "Not enough LGO";
-const NOTHING: &str = "Nothing was sent, and nothing was charged.";
+/// Of this transaction only: what was sent before it in the same work stays sent, and paid.
+const NOTHING: &str = "This transaction was not sent and cost nothing.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unsent {
@@ -74,12 +75,24 @@ impl Unsent {
             );
             Unsent::not_enough(&text, &technical)
         } else if is("26") {
-            let text = "LEZ tried the transaction first, and it would fail. What it relies on may have just changed: \
-                        try again in a moment.";
-            Unsent::new("The transaction would fail", text, &technical)
-        } else if is("12") || is("21") {
-            let text = format!("{}: not enough for the LEZ fee. Add LGO to the account.", payer.holds());
+            let why = reverts.map_or_else(String::new, |why| format!(" LEZ said: {}.", why.trim_end_matches('.')));
+            let text = format!(
+                "LEZ tried the transaction first, and it would fail. What it relies on may have just changed: try \
+                 again in a moment.{why}"
+            );
+            Unsent::new("The transaction would fail", &text, &technical)
+        } else if is("12") {
+            let text =
+                format!("{}: not enough for what this sends and the LEZ fee. Add LGO to the account.", payer.holds());
             Unsent::not_enough(&text, &technical)
+        } else if is("21") {
+            // Too little for the fee, or the price rose past what the wallet offered: the code is the same.
+            let text = format!(
+                "{}. If that is too little for the fee, add LGO to the account. Otherwise the fee may have just \
+                 risen: try again.",
+                payer.holds()
+            );
+            Unsent::new("LEZ could not take its fee", &text, &technical)
         } else if is("99") {
             // The wallet's general error. The signers passed `signer::check`, so LEZ and the wallet have just answered
             // for them, and the 0.8.1 in Logos's catalogue gets it for every send: it marks no account as signing,
@@ -123,6 +136,11 @@ impl Unsent {
     }
 }
 
+/// An error as the person reads it: an [`Unsent`] without its technical details, any other as it is.
+pub fn plain(error: &str) -> String {
+    Unsent::read(error).map_or_else(|| error.to_owned(), |u| u.plain())
+}
+
 /// Whether the wallet refused a send because its simulation failed: nothing was sent and nothing was paid.
 pub fn would_fail(error: &str) -> bool {
     let raw = error.split_once(TECHNICAL).map_or(error, |(_, technical)| technical);
@@ -153,7 +171,7 @@ mod tests {
         assert_eq!(
             said.plain(),
             "Not enough LGO. Account 7VDm7Y…oain holds 1,000 LGO: not enough for what this sends and the LEZ fee. \
-             Send less, or add LGO to the account. Nothing was sent, and nothing was charged."
+             Send less, or add LGO to the account. This transaction was not sent and cost nothing."
         );
         assert_eq!((&said.view()["kind"], &said.view()["cause"]), (&json!("funds"), &json!("not enough LGO")));
         assert!(said.technical.contains(&why), "the simulator's message is kept: {said}");
@@ -162,13 +180,14 @@ mod tests {
         let other =
             refused("26", Some("Invalid native transfer: sender 1111 holds less than the transferred amount 5"));
         assert_eq!(other.view()["kind"], "");
+        assert!(other.plain().contains("LEZ said: Invalid native transfer"), "a page without details has it: {other}");
     }
 
     #[test]
     fn each_known_code_has_its_cause_and_the_others_show_the_code() {
         let cause = |code: &str| refused(code, None).cause;
         assert_eq!(cause("26"), "The transaction would fail");
-        assert_eq!((cause("12").as_str(), cause("21").as_str()), (NOT_ENOUGH, NOT_ENOUGH));
+        assert_eq!((cause("12").as_str(), cause("21").as_str()), (NOT_ENOUGH, "LEZ could not take its fee"));
         assert_eq!(cause("99"), "The LEZ wallet could not sign");
         let unknown = refused("7", None).plain();
         assert!(unknown.contains("It said only: send_generic_public_transaction: wallet FFI error 7."), "{unknown}");

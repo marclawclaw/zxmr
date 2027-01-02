@@ -276,9 +276,9 @@ pub fn judge(
         (Some(true), Some(hash)) if !hash.is_empty() => hash.to_owned(),
         _ => {
             let why = sent["error"].as_str().unwrap_or(r);
-            // The wallet's network error: the request, or only its answer, was lost on the way to the sequencer.
+            // The wallet has one code for a request or an answer lost on the way, and for what the sequencer refused.
             return Err(if wallet_refused_with(why, "8") {
-                format!("The connection to LEZ failed while sending, so it may have the transaction ({why})")
+                format!("LEZ refused it, or the connection failed while sending: it may have the transaction ({why})")
             } else {
                 format!("{REFUSED}{why}")
             });
@@ -1636,7 +1636,7 @@ impl<B: Backends> Service<B> {
                         "zxmr_module: oracle: {key}: {e} (failure {failures}, next try in {} s)",
                         (next - now) / 1000
                     );
-                    errors.insert(key, Failure { message: e.clone(), failures, at: now, next });
+                    errors.insert(key, Failure { message: unsent::plain(e), failures, at: now, next });
                 }
             }
         }
@@ -1718,7 +1718,7 @@ impl<B: Backends> Service<B> {
         let failures = errors.get(&deposit).map_or(1, |f| f.failures.saturating_add(1));
         let next = now.saturating_add(crate::oracle::backoff_ms(failures).min(KEY_IMAGE_RETRY_MS));
         eprintln!("zxmr_module: key image of deposit {deposit}: {message} (failure {failures})");
-        errors.insert(deposit, Failure { message, failures, at: now, next });
+        errors.insert(deposit, Failure { message: unsent::plain(&message), failures, at: now, next });
     }
 
     // -- deploys ----------------------------------------------------------------------
@@ -3688,6 +3688,11 @@ mod tests {
             "{}",
             e.text
         );
+        // The wallet's code stays out of the feed's line.
+        svc.record_posts(&failed(&Unsent::unread("wallet FFI error 8").to_string()));
+        svc.annotate_feeds(&mut status);
+        let e = status.feeds[0].error.clone().unwrap();
+        assert!(e.message.starts_with("LEZ did not answer. ") && !e.text.contains("FFI"), "{}", e.text);
         // A post that goes through ends it.
         svc.record_posts(&[crate::oracle::Posted { feed, price: 5, cost: None, error: None }]);
         svc.annotate_feeds(&mut status);

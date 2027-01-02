@@ -5865,7 +5865,7 @@ Item {
         function test_open_refused_for_funds() {
             const view = loaded("approved", 1280, "operate/open")
             const calls = record(view)
-            const text = "Account BrGB6S…3hhk holds 1,000 LGO. Nothing was sent, and nothing was charged."
+            const text = "Account BrGB6S…3hhk holds 1,000 LGO. This transaction was not sent and cost nothing."
             const flow = refusal => JSON.stringify({ market: 6, step: "send", state: "failed", wallet: "reserve-north", reserve: "r",
                                                      error: "Not enough LGO. " + text, refusal: refusal, unsure: false })
             view.client.backend.vaultJson = flow({ kind: "funds", cause: "not enough LGO", text: text, technical: "wallet FFI error 26 (holds less)" })

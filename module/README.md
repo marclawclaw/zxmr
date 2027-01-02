@@ -393,13 +393,13 @@ maps the contract onto them):
   sent (`unsent.rs`): `cause` and `text` say why and what to do, `technical` is the wallet's code with the
   simulator's own message, and `kind` is "funds" when the account holds too little. `error` is then the cause
   and the text. `sending` says the job got as far as its LEZ transaction, and `unsure` that LEZ may have taken
-  one although its answer was lost. `sent` is
+  one although the send failed. `sent` is
   the state of the job's LEZ transactions in one phrase once they are in a block
   and what they cost ("Included in LEZ block 1234, fee 0.0268 LGO", "Included in LEZ blocks 7 and 9,
   fees 0.0536 LGO"; without LEZ's receipts "fee at most 0.0268 LGO", the most offered; "" until then)
   and `txs` the hashes, blocks and fees. Every send is worded by the states of a LEZ
   transaction: *sending* (before it is accepted), *refused* ("Not enough LGO. …
-  Nothing was sent, and nothing was charged."), *sent* (accepted, not yet in a block), *not included*
+  This transaction was not sent and cost nothing."), *sent* (accepted, not yet in a block), *not included*
   ("Sent, but not included in a LEZ block in time: it may still be included"),
   *included* ("Included in LEZ block N") and *failed* ("Failed: included in LEZ
   block N, but the program refused it there"). `text` is the
