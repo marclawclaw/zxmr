@@ -906,8 +906,6 @@ QtObject {
     // `accounts` holds (a role it does not name has none: the old single `account` is no role's, as the
     // module reads a config). A change is allowed unless `calls.account_change` says otherwise (by role), and `choose_account` keeps it.
     property var fixtureRoles: ({})
-    // The account each role's change was last checked for (account_change), which choose_account then names by the wallet's entry.
-    property var fixturePreview: ({})
     function roleFixtureReply(method, args) {
         const calls = fixture.calls || {}
         const base = calls.get_config || {}
@@ -926,11 +924,11 @@ QtObject {
         if (method === "role_accounts" && calls.role_accounts && calls.role_accounts.error !== undefined && Object.keys(calls.role_accounts).length === 1)
             return [calls.role_accounts.error, null]
         if (method === "role_accounts") return [null, rolesNow()]
-        // choose_account is given the wallet's `{ ref, kind, label }` for the account that was checked: the same account.
-        const given = String(args[1]).trim().charAt(0) === "{" ? (fixturePreview[args[0]] || "") : args[1]
+        // The wallet's `{ ref, kind, label }` is for the account that was picked.
+        const given = String(args[1]).trim().charAt(0) === "{" ? accountSelect.account : args[1]
         const change = Object.assign({ role: args[0], from: (rolesNow()[args[0]] || {}).account || "", to: given, ok: true, refusal: "", warnings: [] },
                                      (calls.account_change || {})[args[0]] || {})
-        if (method === "account_change") { fixturePreview[args[0]] = args[1]; return [null, change] }
+        if (method === "account_change") return [null, change]
         if (!change.ok) return [change.refusal, null]
         if (args[0] !== "relayer") fixtureRoles[args[0]] = { account: given, source: "chosen" }
         return [null, { change: change, roles: rolesNow() }]
@@ -2129,11 +2127,17 @@ QtObject {
         if (selectingRole === "" || !s || s.role !== selectingRole || s.state !== "ok" || !s.account || roleChanging || roleChange !== null) return
         previewChange(s.account)
     }
+    // The account picked, as the module is given it: what the wallet gave (`{ ref, kind, label }`) when it is for this
+    // account, so the module names it by its label and keeps the ref and the label with the role's choice; else its hex.
+    function pickedAccount(role, account) {
+        const s = accountSelect
+        return s && s.role === role && s.account === account && s.entry ? JSON.stringify(s.entry) : account
+    }
     function previewChange(account) {
         const role = selectingRole
         roleChanging = true
         const life = client.life
-        call("account_change", [role, account], function (err, c) {
+        call("account_change", [role, pickedAccount(role, account)], function (err, c) {
             if (!life.alive || selectingRole !== role) return
             roleChanging = false
             if (err) { roleChangeError = err; return }
@@ -2145,15 +2149,12 @@ QtObject {
     function applyChange() {
         if (!roleChange || !roleChange.ok || roleChanging && roleChangeError !== "") return
         const role = roleChange.role, to = roleChange.to
-        // What the wallet gave (`{ ref, kind, label }`) goes with the account: the module keeps the CAIP-10 ref and the label
-        // with the role's choice. The account is the same one the change was checked for.
-        const picked = accountSelect && accountSelect.role === role && accountSelect.account === to && accountSelect.entry ? accountSelect.entry : null
         // The person saw these warnings and clicked "Change anyway": zxmr_module is given them back, reads the change
         // again, and refuses if what it leaves behind is no longer what was shown.
         const shown = JSON.stringify(roleChange.warnings || [])
         roleChanging = true
         const life = client.life
-        call("choose_account", [role, picked ? JSON.stringify(picked) : to, shown], function (err) {
+        call("choose_account", [role, pickedAccount(role, to), shown], function (err) {
             if (!life.alive) return
             roleChanging = false
             if (err) { roleChangeError = err; return }

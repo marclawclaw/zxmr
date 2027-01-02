@@ -390,7 +390,8 @@ QJsonObject picked(const QString &role, const QString &network, const QJsonArray
     const QJsonObject kept{{QStringLiteral("ref"), ref}, {QStringLiteral("kind"), QStringLiteral("public")},
                            {QStringLiteral("label"), entry.value(QStringLiteral("label")).toString()}};
     out.insert(QStringLiteral("state"), QStringLiteral("ok"));
-    out.insert(QStringLiteral("accounts"), QJsonArray{kept});
+    // Still listed, as it was offered (with its short address), while the person reads what the change does.
+    out.insert(QStringLiteral("accounts"), QJsonArray{entry});
     out.insert(QStringLiteral("account"), account);
     out.insert(QStringLiteral("ref"), ref);
     out.insert(QStringLiteral("kind"), kept.value(QStringLiteral("kind")));

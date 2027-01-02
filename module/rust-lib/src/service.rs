@@ -821,9 +821,9 @@ impl<B: Backends> Service<B> {
             }
             {
                 let checked = if roles::is_none(&to) {
-                    self.change_with(role.name(), &to, true)
+                    self.change_with(role.name(), &to, None, true)
                 } else {
-                    self.change_for(role.name(), &to)
+                    self.change_for(role.name(), &to, None)
                 };
                 let verb = if roles::is_none(&to) { "clear" } else { "change" };
                 match checked {
@@ -1354,14 +1354,20 @@ impl<B: Backends> Service<B> {
 
     /// What changing `role`'s account to `to` would do, before it happens:
     /// `{ role, from, to, ok, refusal, warnings }`. `role` is `curator`,
-    /// `operator`, `oracle`, `user` or `relayer`.
-    fn change_for(&self, role: &str, to: &str) -> Result<roles::Change> {
-        self.change_with(role, to, false)
+    /// `operator`, `oracle`, `user` or `relayer`; `choice` is what the wallet said of `to`, which the warnings name it by.
+    fn change_for(&self, role: &str, to: &str, choice: Option<&roles::Choice>) -> Result<roles::Change> {
+        self.change_with(role, to, choice, false)
     }
 
     /// [`change_for`](Self::change_for), or with `clearing`: what leaving the role with no account would leave
     /// behind (a save of the settings that sets it to none), which is never offered as a choice.
-    fn change_with(&self, role: &str, to: &str, clearing: bool) -> Result<roles::Change> {
+    fn change_with(
+        &self,
+        role: &str,
+        to: &str,
+        choice: Option<&roles::Choice>,
+        clearing: bool,
+    ) -> Result<roles::Change> {
         if role == roles::RELAYER {
             // What it holds that cannot be read is not taken for nothing: the change is refused, with why.
             let (config, holds) = match self.relayer_state() {
@@ -1394,22 +1400,23 @@ impl<B: Backends> Service<B> {
             }
             self.json(&config, &self.reader().records().ok()?).ok()
         })();
-        let held = records.as_ref().map(|r| roles::holdings(r, &from));
         let mut change = if clearing {
-            roles::check_clear(&config, role, sending, held)
+            roles::check_clear(&config, role, sending)
         } else {
-            roles::check_change(&config, role, to, sending, held)
+            roles::check_change(&config, role, to, sending)
         };
         if change.ok && !clearing {
             self.must_be_the_wallets(&mut change);
         }
-        if change.ok && role == Role::User && !from.is_empty() {
-            if let Some(records) = &records {
-                let (balances, unread) = self.zxmr_held(&config, records, &from);
-                if let Some(w) = roles::user_balance_warning(&from, &balances, unread) {
-                    change.warnings.push(w);
-                }
-            }
+        if change.ok && !from.is_empty() {
+            let held = records.as_ref().map(|r| roles::holdings(r, &from));
+            let balances = match &records {
+                Some(records) if role == Role::User => self.zxmr_held(&config, records, &from),
+                _ => roles::Balances::default(),
+            };
+            let leaving = roles::Named::new(&from, config.choice_of(role.name(), &from));
+            let next = (!clearing).then(|| roles::Named::new(&change.to, choice));
+            change.warnings = roles::left_behind(role, &leaving, next.as_ref(), held.as_ref(), &balances);
         }
         Ok(change)
     }
@@ -1446,11 +1453,10 @@ impl<B: Backends> Service<B> {
         }
     }
 
-    /// The zXMR `account` holds in each market (market, piconero), and whether any could not be read.
-    fn zxmr_held(&self, config: &Config, records: &Value, account: &str) -> (Vec<(u64, u128)>, bool) {
-        let Ok(holder) = crate::hash(account) else { return (Vec::new(), true) };
-        let mut unread = false;
-        let mut held = Vec::new();
+    /// The zXMR `account` holds in each market.
+    fn zxmr_held(&self, config: &Config, records: &Value, account: &str) -> roles::Balances {
+        let Ok(holder) = crate::hash(account) else { return roles::Balances { unread: true, ..Default::default() } };
+        let mut balances = roles::Balances::default();
         for id in records["market"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_u64()) {
             let balance = self
                 .reader()
@@ -1460,16 +1466,19 @@ impl<B: Backends> Service<B> {
                 .and_then(|t| t["balance"].as_str().and_then(|b| b.parse::<u128>().ok()));
             match balance {
                 Some(0) => {}
-                Some(b) => held.push((id, b)),
-                None => unread = true,
+                Some(b) => balances.held.push((id, b)),
+                None => balances.unread = true,
             }
         }
-        (held, unread)
+        balances
     }
 
     /// `account`: the account as hex or base58, or the wallet's entry of `lez.accounts.select` ([`roles::read_choice`]).
     pub fn account_change(&self, role: String, account: String) -> String {
-        reply(roles::read_choice(&account).and_then(|(account, _)| self.change_for(&role, &account)))
+        reply(
+            roles::read_choice(&account)
+                .and_then(|(account, choice)| self.change_for(&role, &account, choice.as_ref())),
+        )
     }
 
     /// Which of `accounts_json` (a JSON array of ids, hex) no role can act as: `{ "<id>": why }`, the others not in it.
@@ -1510,7 +1519,7 @@ impl<B: Backends> Service<B> {
             } else {
                 serde_json::from_str(&shown).map_err(|e| format!("the warnings shown, as a list of sentences: {e}"))?
             };
-            let change = self.change_for(&role, &account)?;
+            let change = self.change_for(&role, &account, choice.as_ref())?;
             if !change.ok {
                 return Err(change.refusal);
             }
@@ -3272,6 +3281,11 @@ mod tests {
         assert_eq!(parsed(&svc.configure(doc.to_string()))["ok"], true);
         assert_eq!(roles(&svc)["curator"]["label"], "Main");
         assert!(roles(&svc)["user"].get("label").is_none());
+        // What a change leaves behind names both accounts by their labels.
+        let next = parsed(&svc.account_change("curator".into(), entry("lez:local", C, "public", "Spare")));
+        let warning = next["result"]["warnings"][0].as_str().unwrap().to_owned();
+        let named = |label: &str, n: u8| format!("{label} ({})", crate::account_short(&who(n)));
+        assert!(warning.contains(&named("Main", B)) && warning.contains(&named("Spare", C)), "{warning}");
         // The stored config has it, and reads back.
         let stored: Config = serde_json::from_str(&svc.get_config())
             .map(|v: Value| serde_json::from_value(v["result"].clone()).unwrap())
@@ -3594,9 +3608,9 @@ mod tests {
         );
         assert_eq!(roles(&svc)["curator"]["account"], who(B));
         // A role with nothing to leave behind is cleared by a save.
-        let c = svc.change_with("curator", "", true).unwrap();
+        let c = svc.change_with("curator", "", None, true).unwrap();
         assert!(c.ok && !c.warnings.is_empty(), "{c:?}");
-        assert!(svc.change_with("oracle", "", true).unwrap().refusal.starts_with("It has no account now"));
+        assert!(svc.change_with("oracle", "", None, true).unwrap().refusal.starts_with("It has no account now"));
     }
 
     /// What a page asks before it confirms a send: LEZ's fees are read then, and unreadable ones are an answer.
