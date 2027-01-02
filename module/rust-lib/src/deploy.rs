@@ -25,8 +25,8 @@ use monero_attestation_types::loader::program_header;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::Role;
-
+use crate::able::needs;
+use crate::spending::{estimate, kept_for, Spend};
 use crate::{hash, signer, verify, AccountId, Config, Lez, Result};
 
 /// The data each segment account holds at most: the loader's
@@ -170,21 +170,28 @@ pub fn absent(lez: &impl Lez, program: &AccountId, account: &str) -> &'static st
 
 /// The program binary at `path`, and how many segments it splits into.
 fn binary_at(path: &str) -> Result<(Vec<u8>, usize)> {
-    let binary = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-    let segments = segments_of(&binary).map_err(|e| format!("{path}: {e}"))?;
+    let binary = std::fs::read(path).map_err(|e| {
+        eprintln!("zxmr_module: {path}: {e}");
+        format!("The file {path} can't be read. Check the folder.")
+    })?;
+    let segments = segments_of(&binary).map_err(|e| format!("The file {path} is {e}. Check the folder."))?;
     Ok((binary, segments))
 }
 
-/// What deploying the file at `path` sends, before it is confirmed: `{ segments, transactions, text }`
-/// (its fee: `segments` of `spending::Spend::DeploySegment`).
-pub fn plan(path: &str) -> Result<Value> {
+/// What deploying the file at `path` sends, before it is confirmed: `{ segments, transactions, text, reason }`
+/// (its fee: `segments` of [`Spend::DeploySegment`]). `reason` is why `account`, which pays, cannot: it holds too
+/// little for all of them. What LEZ does not answer stops nothing.
+pub fn plan(lez: &impl Lez, account: &str, path: &str) -> Result<Value> {
     let (_, segments) = binary_at(path)?;
     let transactions = segments + 1;
     let parts = if segments == 1 { "1 part".to_owned() } else { format!("{segments} parts") };
     let text = format!(
         "It goes up in {parts}, in {transactions} LEZ transactions: one for each part and one that finishes it."
     );
-    Ok(json!({ "segments": segments, "transactions": transactions, "text": text }))
+    let reason = short("The curator's account", lez, account, Spend::DeploySegment, segments as u64);
+    Ok(
+        json!({ "segments": segments, "transactions": transactions, "text": text, "reason": reason.unwrap_or_default() }),
+    )
 }
 
 /// Make the accounts of a deploy of `program` from the file `path` and keep
@@ -240,6 +247,13 @@ pub fn finished(mut record: Record, outcome: Result<()>, now_ms: u64) -> Record 
     record
 }
 
+/// Why `who`'s `account` cannot pay for `count` of `spend`, when LEZ says what it holds and what they cost.
+fn short(who: &str, lez: &impl Lez, account: &str, spend: Spend, count: u64) -> Option<String> {
+    let (held, fees) = (lez.native_balance(account).ok()?, lez.fee_state().ok()?);
+    let fee = estimate(spend, count, &fees);
+    (held < kept_for(fee)).then(|| needs(who, held, fee))
+}
+
 /// What the page needs to know to offer a deploy or an initialize, in words
 /// when it cannot: the wallet is open, the account funded and one that can sign.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -248,22 +262,31 @@ pub struct Readiness {
     pub reason: String,
 }
 
-/// The wallet, the account that deploys and starts the bridge (the curator's:
-/// it becomes the bridge's admin) and its balance, as far as LEZ says.
-pub fn readiness(config: &Config, lez: &impl Lez) -> Readiness {
-    let no = |reason: &str| Readiness { ok: false, reason: reason.into() };
-    let account = config.account_hex(Role::Curator);
-    if account.is_empty() {
-        return no("no LEZ account is chosen for the curator, which deploys and starts the bridge: select it in the LEZ wallet");
+/// The wallet and the `account` (hex) that signs, as far as LEZ says. The curator's deploys the programs and
+/// starts the bridge (it becomes the bridge's admin); the `relayer`'s starts the attestation.
+pub fn readiness(config: &Config, lez: &impl Lez, relayer: bool, account: &str) -> Readiness {
+    let no = |reason: String| Readiness { ok: false, reason };
+    let (role, page, spend) =
+        if relayer { ("relayer", "Relay", Spend::StartAttestation) } else { ("curator", "Curate", Spend::StartBridge) };
+    let who = format!("The {role}'s account");
+    let silent = |e: String| {
+        eprintln!("zxmr_module: the {role}'s account: {e}");
+        no("LEZ does not answer. Check that your LEZ wallet is unlocked and its network is running.".into())
+    };
+    if crate::roles::is_none(account) {
+        return no(format!("Select the {role}'s account first ({page}, top of the page)."));
     }
-    match lez.native_balance(&account) {
-        Ok(0) => no("the account holds no LEZ to pay fees with"),
-        Ok(_) => match hash(&account).and_then(|a| signer::unusable(lez, &config.program_id, &a)) {
-            Ok(None) => Readiness { ok: true, reason: String::new() },
-            Ok(Some(why)) => no(&format!("the curator's account cannot be used. {why} Select another one")),
-            Err(e) => no(&format!("LEZ does not answer: {e}")),
+    match lez.native_balance(account) {
+        Ok(0) => no(format!("{who} holds no LGO to pay fees with. Fund it first.")),
+        Ok(_) => match hash(account).and_then(|a| signer::unusable(lez, &config.program_id, &a)) {
+            Ok(None) => match short(&who, lez, account, spend, 1) {
+                None => Readiness { ok: true, reason: String::new() },
+                Some(why) => no(why),
+            },
+            Ok(Some(why)) => no(format!("{who} cannot be used. {why} Select another one ({page}, top of the page).")),
+            Err(e) => silent(e),
         },
-        Err(e) => no(&format!("LEZ does not answer: {e}; is the LEZ wallet unlocked and its sequencer running?")),
+        Err(e) => silent(e),
     }
 }
 
@@ -379,6 +402,7 @@ mod tests {
     use std::cell::RefCell;
 
     use super::*;
+    use crate::spending::FeeState;
 
     /// A header's loader state, hex-encoded as `get_account_public` has it.
     fn header_state(image: [u8; 32], immutable: bool) -> String {
@@ -395,6 +419,7 @@ mod tests {
         persisted: RefCell<u32>,
         headers: RefCell<BTreeMap<String, String>>,
         balance: u128,
+        fees: Option<FeeState>,
     }
 
     impl Lez for Chain {
@@ -411,6 +436,9 @@ mod tests {
         }
         fn native_balance(&self, _: &str) -> Result<u128> {
             Ok(self.balance)
+        }
+        fn fee_state(&self) -> Result<FeeState> {
+            self.fees.ok_or_else(|| "no fees".into())
         }
         fn new_account(&self) -> Result<String> {
             let mut n = self.made.borrow_mut();
@@ -487,13 +515,32 @@ mod tests {
     #[test]
     fn a_deploy_says_how_many_transactions_it_is_before_it_is_confirmed() {
         let path = temp("plan.bin", &binary(2 * SEGMENT_DATA_LEN + 1));
-        let p = plan(&path).unwrap();
+        let me = hex::encode([3; 32]);
+        let p = plan(&Chain::default(), &me, &path).unwrap();
         assert_eq!((p["segments"].clone(), p["transactions"].clone()), (3.into(), 4.into()));
         assert_eq!(
             p["text"],
             "It goes up in 3 parts, in 4 LEZ transactions: one for each part and one that finishes it."
         );
-        assert!(plan("/nowhere/zxmr.bin").unwrap_err().starts_with("/nowhere/zxmr.bin: "));
+        // No fee was read: nothing is called short.
+        assert_eq!(p["reason"], "");
+        // The account holds the fee of one part, not of the three.
+        let lez = |balance| Chain { balance, fees: Some(FeeState { exec: 8, stor: 8 }), ..Chain::default() };
+        let one = estimate(Spend::DeploySegment, 1, &FeeState { exec: 8, stor: 8 });
+        assert_eq!(
+            plan(&lez(2 * one), &me, &path).unwrap()["reason"],
+            "The curator's account has 0.004733 LGO; this costs about 0.0071 LGO in fees. Fund it first."
+        );
+        assert_eq!(plan(&lez(5 * one), &me, &path).unwrap()["reason"], "");
+        assert_eq!(
+            plan(&lez(0), &me, "/nowhere/zxmr.bin").unwrap_err(),
+            "The file /nowhere/zxmr.bin can't be read. Check the folder."
+        );
+        let other = temp("other.bin", b"text");
+        assert_eq!(
+            plan(&lez(0), &me, &other).unwrap_err(),
+            format!("The file {other} is not a RISC Zero program binary. Check the folder.")
+        );
     }
 
     #[test]
@@ -630,21 +677,29 @@ mod tests {
 
     #[test]
     fn ready_when_an_account_with_a_balance_is_configured() {
-        let mut config = Config::default();
+        let config = Config::default();
+        let why = |lez: &Chain, relayer, n: u8| readiness(&config, lez, relayer, &hex::encode([n; 32])).reason;
         let lez = Chain { balance: 5, ..Chain::default() };
-        assert!(readiness(&config, &lez).reason.contains("no LEZ account"));
-        // The old single account is no one's: the curator's own is the one that pays.
-        config.account = hex::encode([3; 32]);
-        assert!(readiness(&config, &lez).reason.contains("no LEZ account"));
-        config.accounts.curator = hex::encode([0; 32]);
-        assert!(!readiness(&config, &lez).ok);
-        config.accounts.curator = hex::encode([3; 32]);
-        assert!(readiness(&config, &lez).ok);
+        // Each says whose account it is, and where it is selected.
+        assert_eq!(
+            readiness(&config, &lez, false, "").reason,
+            "Select the curator's account first (Curate, top of the page)."
+        );
+        assert_eq!(why(&lez, true, 0), "Select the relayer's account first (Relay, top of the page).");
+        assert!(readiness(&config, &lez, false, &hex::encode([3; 32])).ok);
         // An account that is a program pays for nothing, whatever it holds.
         lez.headers.borrow_mut().insert(hex::encode([3; 32]), header_state([4; 32], true));
-        assert!(readiness(&config, &lez).reason.contains("a program's address"));
-        config.accounts.curator = hex::encode([4; 32]);
-        assert!(readiness(&config, &Chain { balance: 0, ..Chain::default() }).reason.contains("holds no LEZ"));
-        assert!(readiness(&config, &Chain::default()).reason.contains("holds no LEZ"));
+        assert!(why(&lez, false, 3).contains("a program's address"));
+        assert_eq!(
+            why(&Chain::default(), false, 4),
+            "The curator's account holds no LGO to pay fees with. Fund it first."
+        );
+        // Enough to start the bridge, too little to start the attestation.
+        let some = Chain { balance: 1_000_000, fees: Some(FeeState { exec: 8, stor: 8 }), ..Chain::default() };
+        assert_eq!(why(&some, false, 4), "");
+        assert_eq!(
+            why(&some, true, 4),
+            "The relayer's account has 0.001 LGO; this costs about 0.012 LGO in fees. Fund it first."
+        );
     }
 }

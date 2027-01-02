@@ -1827,7 +1827,17 @@ impl<B: Backends> Service<B> {
     fn read_deploy_status(&self) -> Result<Value> {
         let config = self.config();
         let lez = self.b.lez();
-        let ready = deploy::readiness(&config, &lez);
+        let curator = config.account_hex(Role::Curator);
+        let ready = deploy::readiness(&config, &lez, false, &curator);
+        // The attestation is the relayer's to start, whose account its module holds.
+        let relayer_ready = match self.attestation_read("get_config", json!([])) {
+            Ok(c) => deploy::readiness(&config, &lez, true, c["account"].as_str().unwrap_or_default()),
+            Err(e) => {
+                eprintln!("zxmr_module: the relayer's account: {e}");
+                let reason = "Your node's Monero attestation module does not answer. Try again in a moment.";
+                deploy::Readiness { ok: false, reason: reason.into() }
+            }
+        };
         let (records, running) = {
             let d = locked(&self.s.deploys);
             (d.records.clone(), d.running)
@@ -1853,7 +1863,8 @@ impl<B: Backends> Service<B> {
         }
         Ok(json!({
             "ready": ready,
-            "account": config.account_hex(Role::Curator),
+            "relayerReady": relayer_ready,
+            "account": curator,
             "role": Role::Curator.name(),
             "programs": programs
         }))
@@ -1885,7 +1896,8 @@ impl<B: Backends> Service<B> {
             why
         };
         let lez = self.b.lez();
-        let ready = deploy::readiness(&config, &lez);
+        let payer = config.account_hex(Role::Curator);
+        let ready = deploy::readiness(&config, &lez, false, &payer);
         if !ready.ok {
             return Err(release(ready.reason));
         }
@@ -1897,7 +1909,6 @@ impl<B: Backends> Service<B> {
         }
         let summary = json!({ "program": program.name(), "header": record.header, "segments": record.segments.len() });
         let svc = self.clone();
-        let payer = config.account_hex(Role::Curator);
         std::thread::spawn(move || {
             eprintln!(
                 "zxmr_module: deploying {} at {} in {} segments",
@@ -1920,7 +1931,7 @@ impl<B: Backends> Service<B> {
     }
 
     pub fn deploy_plan(&self, path: String) -> String {
-        reply_value(deploy::plan(&path))
+        reply_value(deploy::plan(&self.b.lez(), &self.config().account_hex(Role::Curator), &path))
     }
 
     pub fn deploy(&self, program: String, path: String) -> String {
@@ -3318,6 +3329,21 @@ mod tests {
         // No fee read: no balance is called short.
         locked(&world.fees).clear();
         assert_eq!(parsed(&svc.able_roles())["result"]["user"]["short"], json!({}));
+    }
+
+    #[test]
+    fn a_deploy_waits_for_the_curators_account_and_the_attestations_start_for_the_relayers() {
+        let (svc, world) = setup();
+        let ready = || {
+            let status = parsed(&svc.deploy_status())["result"].clone();
+            (status["ready"]["reason"].clone(), status["relayerReady"]["reason"].as_str().unwrap().to_owned())
+        };
+        assert_eq!(ready().0, "");
+        assert!(ready().1.contains("attestation module does not answer"));
+        locked(&world.att).insert("get_config".into(), json!({ "account": "" }));
+        assert_eq!(ready(), (json!(""), "Select the relayer's account first (Relay, top of the page).".to_owned()));
+        locked(&world.att).insert("get_config".into(), json!({ "account": who(B) }));
+        assert_eq!(ready(), (json!(""), String::new()));
     }
 
     #[test]

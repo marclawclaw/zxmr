@@ -180,17 +180,18 @@ pub fn view(env: &Value) -> Result<Value> {
         json!({ "text": format!("{what} waiting for you to collect: the other side missed its deadline. Nothing is lost by waiting."), "tone": "info" })
     };
 
-    let blocked = if account.is_empty() {
-        "Select the relayer's account first, at the top of this page."
+    // What stops every send of the relayer's, in the app's words for it (ZxmrClient.roleReason).
+    let stopped = if account.is_empty() {
+        "Select the relayer's account first: at the top of this page."
     } else if env["walletClosed"].as_bool().unwrap_or(false) {
-        "Open your LEZ wallet first: your account signs there."
+        "Unlock your LEZ wallet in the LEZ App first (top of this page)."
     } else if env["programOk"].as_bool() == Some(false) {
-        "The attestation program did not pass its check: your node sends nothing to it."
-    } else if env["busy"].as_bool().unwrap_or(false) {
-        "Waiting for the last transaction."
+        "The attestation program failed its check, so nothing is sent to it. Choose another in Settings."
     } else {
         ""
     };
+    let busy = env["busy"].as_bool().unwrap_or(false);
+    let blocked = if stopped.is_empty() && busy { "Waiting for the last transaction." } else { stopped };
 
     let toggle = json!({
         "label": "Answer disputes automatically",
@@ -201,7 +202,8 @@ pub fn view(env: &Value) -> Result<Value> {
             _ => "Your node's attestation module is older than v0.3.7: it always answers disputes on its own. Update it to choose.".to_owned(),
         },
         "why": if mode == "always" { "Your node's attestation module is older than v0.3.7: it always answers on its own." }
-               else if account.is_empty() { "Select the relayer's account first, at the top of this page." } else { "" },
+               // Turning it off is always possible.
+               else if mode == "on" { "" } else { stopped },
         "confirmTitle": "Answer disputes automatically?",
         "confirmMessage": format!("From now on your node sends each move of a dispute from {who} on its own, while your LEZ wallet is unlocked, with no question asked: it defends your pushed headers when they are challenged, and plays the disputes you start. Each move is a LEZ transaction, and its fee comes out of that account. The account signs without you, so it is a hot wallet, and it holds the stake and the bonds that are at risk. If your node is stopped or the wallet is locked past a deadline ({window_text} for each move), the stake or the bond is lost. Turn it off to respond yourself."),
         "confirmButton": "Turn on",
@@ -401,12 +403,30 @@ mod tests {
     fn respond_is_greyed_with_a_reason() {
         let mut e = env(json!(false), vec![claimant(60_000)]);
         e["walletClosed"] = json!(true);
-        assert!(view(&e).unwrap()["blocked"].as_str().unwrap().starts_with("Open your LEZ wallet"));
+        assert!(view(&e).unwrap()["blocked"].as_str().unwrap().starts_with("Unlock your LEZ wallet"));
         e["walletClosed"] = json!(false);
         e["busy"] = json!(true);
         assert_eq!(view(&e).unwrap()["blocked"], "Waiting for the last transaction.");
         e["account"] = json!("");
         assert!(view(&e).unwrap()["blocked"].as_str().unwrap().starts_with("Select the relayer"));
         assert!(view(&e).unwrap()["toggle"]["why"].as_str().unwrap().starts_with("Select the relayer"));
+    }
+
+    /// Turned on, it would send nothing to a program that failed its check; turned off, always.
+    #[test]
+    fn automatic_answers_wait_for_a_program_that_passes_and_can_always_be_turned_off() {
+        for (key, value) in [("programOk", json!(false)), ("account", json!("")), ("walletClosed", json!(true))] {
+            let why = |auto: bool| {
+                let mut e = env(json!(auto), vec![]);
+                e[key] = value.clone();
+                view(&e).unwrap()["toggle"]["why"].as_str().unwrap().to_owned()
+            };
+            assert_ne!(why(false), "", "{key}");
+            assert_eq!(why(true), "", "{key}");
+        }
+        // A move on its way is no reason.
+        let mut e = env(json!(false), vec![]);
+        e["busy"] = json!(true);
+        assert_eq!(view(&e).unwrap()["toggle"]["why"], "");
     }
 }

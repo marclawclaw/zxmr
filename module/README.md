@@ -63,7 +63,7 @@ their strings on the configured network. `u64`s stay numbers.
   wallet's own public accounts (no wallet open: refused, say so) and it can sign (`signer.rs`): a program's
   address, above all the bridge's own, and an account the wallet has no key for are refused with why.
   `unusable_accounts(accounts_json)` says the same of a list, for the app to grey them out. `able_roles()` says, for each
-  role with an account, what would refuse its sends: `{ account, reason, short: { "<spend>": why } }` (`able.rs`). The signers of
+  role with an account, what would refuse its sends: `{ account, reason, short: { "<spend>": why }, fees: { "<spend>": { keep, amount } } }` (`able.rs`). The signers of
   every send are checked too, so a role left on such an account gets a sentence, not the wallet's
   `wallet FFI error 99`. When the wallet has the keys and still answers 99, the error (`unsent.rs`) names `lez_core` as the likely cause:
   Logos's 0.8.1 marks no account as signing (#46), and its version number does not tell it from the build that does. `account` is a hex id or base58
@@ -210,7 +210,9 @@ their strings on the configured network. `u64`s stay numbers.
   `FEED_IMAGE_ID` or the config's `expectedFeedImageId`) are on LEZ, from the chain: a loader header on the program's account, its image
   id against the one expected, immutable or not, whether the two with state
   hold it; the module's own record `deploy.json` only adds what is being
-  uploaded, from which file, and why one stopped), `deploy(program, path)`
+  uploaded, from which file, and why one stopped; `ready` and `relayerReady`,
+  `{ ok, reason }`: whether the curator's account can deploy and start the bridge,
+  and the relayer's start the attestation), `deploy(program, path)`
   (the RISC Zero binary at `path` on this machine, immutable; a background
   thread makes the accounts with `lez_core`, uploads in 96 KiB segments and
   writes the header last; `deploy_status` shows it `deploying` with the
@@ -236,7 +238,8 @@ their strings on the configured network. `u64`s stay numbers.
   fees `lez_core` gives now; `fee` is null, and the text says so, when they cannot be read. What a send
   did cost is in the job's `sent` and `txs`: LEZ's receipt's base fee and tip, or, as `lez_core` has
   receipts only of a sequencer it runs itself, "at most" the fee the transaction offered. For a deploy,
-  `deploy_plan(path)` says how many segments and transactions the file is.
+  `deploy_plan(path)` says how many segments and transactions the file is, and (`reason`) when the curator's
+  account holds too little for them.
 * Calls that send are **jobs** (below): `register_vault`, `prove_deposit`,
   `register_deposit_key_image`, `register_handover_key_image`, `justify_spend`
   (finds which output pays each listed redemption or handover; the rest must be

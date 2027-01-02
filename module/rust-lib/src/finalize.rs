@@ -127,7 +127,7 @@ impl<'a, L: Lez> View<'a, L> {
     fn open(lez: &'a L, relay: &RelaySetup) -> Result<Option<Self>> {
         let program = crate::hash(&relay.attestation).map_err(|_| "No attestation is set yet: set one in Settings.")?;
         let me = crate::hash(&relay.account).ok().filter(|a| *a != [0; 32]);
-        let me = me.ok_or("Select the relayer account in the LEZ wallet first (Relay · Stakes).")?;
+        let me = me.ok_or("Select the relayer's account first (top of this page).")?;
         let lez = Once { lez, read: RefCell::default() };
         let head = attestation_head(&lez, &program, &relay.account)?;
         let PowMode::FraudProof(params) = head.config.pow else { return Ok(None) };

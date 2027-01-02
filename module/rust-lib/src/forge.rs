@@ -86,7 +86,7 @@ pub struct Refusal {
 }
 
 fn refuse<T>(code: &'static str, reason: impl Into<String>) -> std::result::Result<T, Refusal> {
-    let action = if matches!(code, "no_attestation" | "no_account") { "settings" } else { "" };
+    let action = if code == "no_attestation" { "settings" } else { "" };
     Err(Refusal { code, reason: reason.into(), action })
 }
 
@@ -159,7 +159,7 @@ fn plan_with(
     let Some(funder) = account.filter(|a| *a != [0; 32]) else {
         return refuse(
             "no_account",
-            "Select the relayer account in the LEZ wallet first (Relay · Stakes): it pays for the false header.",
+            "Select the relayer's account first (top of this page): it pays for the false header.",
         );
     };
     let head = match attestation_head(lez, &program, &relay.account) {
@@ -665,6 +665,8 @@ mod tests {
         assert_eq!(code(&w, &ledger(fraud(), rich), &config("regtest")), "no_account");
         w.relay.account = hex::encode([0; 32]);
         assert_eq!(code(&w, &ledger(fraud(), rich), &config("regtest")), "no_account");
+        // It is selected on this page, not in Settings.
+        assert_eq!(status(&w, &ledger(fraud(), rich), &config("regtest"))["action"], "");
         // Another role's account is not the relayer's.
         let mut c = config("regtest");
         c.accounts.curator = hex::encode([9; 32]);

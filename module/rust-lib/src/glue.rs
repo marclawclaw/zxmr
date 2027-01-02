@@ -316,7 +316,8 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// answers (local to the wallet), the upload is the background's.
     fn deploy(&self, program: String, path: String) -> String;
     /// What `deploy` of the binary at `path` sends, to say before it is confirmed: `{ segments, transactions,
-    /// text }`. Sends nothing; for the app only, as it reads the file it is given.
+    /// text, reason }`, `reason` being why the curator's account cannot pay for it. Sends nothing; for the
+    /// app only, as it reads the file it is given.
     fn deploy_plan(&self, path: String) -> String;
     /// Start the configured bridge, once: the configured account becomes its
     /// admin. `token` and `ata` (hex) name the token programs it calls; empty
@@ -416,7 +417,7 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// `unusable_accounts(accounts_json)` says which of a JSON array of ids (hex)
     /// cannot sign as any role, `{ "<id>": why }`, for a list to choose from.
     /// `able_roles()` says of each role with an account what would refuse its sends: `{ "<role>": { account,
-    /// reason, short: { "<spend>": why } } }` (`able.rs`), the relayer's too.
+    /// reason, short: { "<spend>": why }, fees: { "<spend>": { keep, amount } } } }` (`able.rs`), the relayer's too.
     fn role_accounts(&self) -> String;
     fn able_roles(&self) -> String;
     fn unusable_accounts(&self, accounts_json: String) -> String;
