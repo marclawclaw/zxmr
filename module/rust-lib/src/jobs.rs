@@ -22,6 +22,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use serde_json::{json, Value};
 
 use crate::spending::Cost;
+use crate::unsent::Unsent;
 use crate::Result;
 
 /// How many finished jobs are kept to be asked for.
@@ -79,6 +80,10 @@ struct Job {
     error: String,
     /// The transactions it got into a block, in order.
     txs: Vec<Tx>,
+    /// It has what it needs (a signature, a proof) and is on its LEZ transaction.
+    sending: bool,
+    /// A transaction was given to LEZ and the answer does not say whether it took it.
+    unsure: bool,
     /// A job the module asks for itself (the oracle's posts): not listed, not kept.
     hidden: bool,
 }
@@ -153,6 +158,16 @@ impl Progress {
     /// A transaction of the job is in a block.
     pub fn included(&self, tx: Tx) {
         self.with(|j| j.txs.push(tx));
+    }
+
+    /// What the job needed before its LEZ transaction is done.
+    pub fn sending(&self) {
+        self.with(|j| j.sending = true);
+    }
+
+    /// LEZ may have taken a transaction of the job: its answer was lost, or its block did not come in time.
+    pub fn unsure(&self) {
+        self.with(|j| j.unsure = true);
     }
 
     fn with(&self, f: impl FnOnce(&mut Job)) {
@@ -236,6 +251,8 @@ impl Jobs {
                 result: Value::Null,
                 error: String::new(),
                 txs: Vec::new(),
+                sending: false,
+                unsure: false,
                 hidden,
             },
         );
@@ -255,10 +272,13 @@ impl Jobs {
 
     /// Job `id`: `{ job, kind, label, state (queued|running|done|failed),
     /// text, step, ahead, queuedAt, startedAt, finishedAt, elapsedMs,
-    /// result, error }`, the times in milliseconds of the wall clock (null
-    /// before they happen). `text` is the sentence to show; `result` is what
-    /// the call that was made a job would have returned; `error` why it
-    /// failed.
+    /// result, error, refusal, sending, unsure }`, the times in milliseconds
+    /// of the wall clock (null before they happen). `text` is the sentence to
+    /// show; `result` is what the call that was made a job would have
+    /// returned; `error` why it failed, and `refusal` the same in parts when
+    /// that is a transaction that was not sent ([`Unsent::view`], else null);
+    /// `sending` whether it got to its LEZ transaction; `unsure` whether LEZ
+    /// may have taken one without saying so.
     pub fn status(&self, id: JobId) -> Result<Value> {
         let t = self.shared.lock();
         let job = t.jobs.get(&id).ok_or_else(|| {
@@ -331,6 +351,8 @@ fn describe(id: JobId, j: &Job, ahead: usize, now: u64) -> Value {
         State::Running => now.saturating_sub(j.started_ms),
         State::Done | State::Failed => j.finished_ms.saturating_sub(j.started_ms),
     };
+    let refusal = Unsent::read(&j.error);
+    let error = refusal.as_ref().map_or_else(|| j.error.clone(), Unsent::plain);
     let text = match j.state {
         State::Queued if ahead == 0 => format!("{}: starting", j.label),
         State::Queued => {
@@ -338,7 +360,7 @@ fn describe(id: JobId, j: &Job, ahead: usize, now: u64) -> Value {
         }
         State::Running => format!("{}: {} ({})", j.label, doing(j), lasted(elapsed)),
         State::Done => format!("{}: done ({})", j.label, lasted(elapsed)),
-        State::Failed => format!("{}: failed: {}", j.label, j.error),
+        State::Failed => format!("{}: failed: {error}", j.label),
     };
     let at = |ms: u64| if ms == 0 { Value::Null } else { json!(ms) };
     json!({
@@ -357,7 +379,10 @@ fn describe(id: JobId, j: &Job, ahead: usize, now: u64) -> Value {
             .collect::<Vec<_>>(),
         "sent": included_text(&j.txs),
         "result": if j.state == State::Done { j.result.clone() } else { Value::Null },
-        "error": if j.state == State::Failed { Value::String(j.error.clone()) } else { Value::Null },
+        "error": if j.state == State::Failed { Value::String(error) } else { Value::Null },
+        "refusal": refusal.map(|r| r.view()),
+        "sending": j.sending,
+        "unsure": j.unsure,
     })
 }
 

@@ -12,8 +12,9 @@
 //! (else `env.account`):
 //!
 //! ```text
-//! request: { "account"?: hex, "market"?: 1, "collateral"?: 0, "amount"?: "1,000" }
-//!   // the market and collateral being registered in, and the amount typed
+//! request: { "account"?: hex, "market"?: 1, "collateral"?: 0, "amount"?: "1,000", "held"?: "1000000000000", "fee"?: "24404024" }
+//!   // the market and collateral being registered in, and the amount typed; what the account holds of the
+//!   // collateral and the fee `spend_estimate` gives for `register_vault`, as the view read them (raw units)
 //! answer:
 //! { "markets": { "1": { "minimums": [ { "index": 0, "raw": "1000000000", "text": "1,000 USDL" } ],
 //!                       "minimumsText": "At least 1,000 USDL, or 10.00 LGO.",
@@ -28,21 +29,23 @@
 //!                      "exit": null | { … } } },   // a vault that winds down: `exits.rs`
 //!   "liquidated": { "4": { … } },                   // the account's liquidated vaults not finished: `exits.rs`
 //!   "register": null | { "market": 1, "index": 0, "minimum": "1000000000", "minimumText": "1,000 USDL",
-//!                        "reason": "" | "Lock at least 1,000 USDL …",
+//!                        "reason": "" | "Lock at least 1,000 USDL …" | "You hold 1,000 LGO; …",
 //!                        "limit": { "text": "Your vault can take up to 600 XMR: the least of …",
 //!                                   "warning": "" | "Your collateral covers 900 XMR but this market lets …",
 //!                                   "backs": "600000000000000", "cap": "1000000000000000", "covers": null | "900000000000000" } } }
 //! ```
 //!
 //! `vaults` are the account's active vaults. `reason` is "" when nothing in
-//! the answer stops the action (the view adds what only it knows: the wallet,
-//! the balance).
+//! the answer stops the action (the view adds what only it knows, such as the
+//! wallet).
 
 use serde_json::{json, Map, Value};
 
 use crate::curate::model::{Env, Market, Records, Vault};
 use crate::curate::plans::parse_units;
 use crate::curate::{fmt, waiting};
+use crate::spending::{kept_for, lgo};
+use crate::unsent::Unsent;
 
 /// The Operate pages' answer for `request`, from `records`.
 pub fn view(records: &Records, request: &Value, env: &Env) -> Result<Value, String> {
@@ -155,6 +158,7 @@ fn register(records: &Records, request: &Value, account: &str, env: &Env) -> Val
     let Ok(c_index) = usize::try_from(index) else { return Value::Null };
     let Some(c) = m.collaterals.get(c_index) else { return Value::Null };
     let meta = env.token_meta(&c.spec.token);
+    let typed = parse_units(request["amount"].as_str().unwrap_or_default(), meta.as_ref());
     let min = c.spec.min_collateral;
     let min_text = fmt::minimum(min, meta.as_ref());
     let reason =
@@ -162,21 +166,76 @@ fn register(records: &Records, request: &Value, account: &str, env: &Env) -> Val
             format!("This account operates vault {} in market {id}: one vault for each operator in a market.", v.id)
         } else if c.retired {
             "The curator retired this collateral: pick another.".to_owned()
+        } else if let Some(short) = short_of_lgo(request, &c.spec.token, min, typed) {
+            short
+        } else if typed.is_some_and(|a| a < min) {
+            format!(
+                "Lock at least {min_text}: the curator's minimum for {} in market {id}.",
+                env.token_label(&c.spec.token)
+            )
         } else {
-            let typed = request["amount"].as_str().unwrap_or_default();
-            match parse_units(typed, meta.as_ref()) {
-                Some(a) if a < min => format!(
-                    "Lock at least {min_text}: the curator's minimum for {} in market {id}.",
-                    env.token_label(&c.spec.token)
-                ),
-                _ => String::new(),
-            }
+            String::new()
         };
-    let limit = limit(env, m, c_index, request["amount"].as_str().and_then(|t| parse_units(t, meta.as_ref())));
+    let limit = limit(env, m, c_index, typed);
     json!({
         "market": id, "index": index, "minimum": min.to_string(), "minimumText": min_text, "reason": reason,
         "limit": limit,
     })
+}
+
+/// Why the LGO the account holds (`request.held`) does not cover a vault and its fee (`request.fee`), which both
+/// come out of it: the market's minimum is out of reach, or the amount typed leaves too little. None when it does,
+/// when the collateral is another token, or when either was not read. An amount above the balance is the view's to say.
+fn short_of_lgo(request: &Value, token: &str, min: u128, typed: Option<u128>) -> Option<String> {
+    if fmt::hex(token) != fmt::NATIVE_TOKEN {
+        return None;
+    }
+    let raw = |key: &str| request[key].as_str().and_then(|v| v.parse::<u128>().ok());
+    let (held, fee) = (raw("held")?, raw("fee")?);
+    let most = held.saturating_sub(kept_for(fee));
+    let (holds, most_text, fee) = (lgo_down(held), lgo_down(most), lgo(fee, 2));
+    if most < min {
+        return Some(format!(
+            "This market asks at least {}; this account can lock at most {most_text}: it holds {holds}, and the fee \
+             (about {fee}) comes out of it too. Add LGO to this account.",
+            lgo_down(min)
+        ));
+    }
+    let typed = typed.filter(|a| (most + 1..=held).contains(a))?;
+    Some(format!(
+        "You hold {holds}; locking {} leaves too little for the fee (about {fee}). Lock at most {most_text}, or add \
+         LGO to this account.",
+        lgo_down(typed)
+    ))
+}
+
+/// Refuse to lock `collateral` LGO out of the `held` of `operator` (hex) when that leaves too little for the fee
+/// of opening the vault, estimated at `fee`.
+pub fn vault_funds(operator: &str, held: u128, collateral: u128, fee: u128) -> Result<(), Unsent> {
+    let most = held.saturating_sub(kept_for(fee));
+    if collateral <= most {
+        return Ok(());
+    }
+    let text = format!(
+        "Account {} holds {}. Opening this vault locks {} and pays a fee of about {}. Lock at most {}, or add LGO to \
+         the account.",
+        crate::account_short(operator),
+        lgo_down(held),
+        lgo_down(collateral),
+        lgo(fee, 2),
+        lgo_down(most)
+    );
+    let technical = format!("balance {held}, collateral {collateral}, estimated fee {fee} (base units of LGO)");
+    Err(Unsent::not_enough(&text, &technical))
+}
+
+/// An amount of LGO with two decimals, none when they are zeros, rounded down: a "most" that is never too much.
+fn lgo_down(v: u128) -> String {
+    const CENT: u128 = 10_000_000;
+    let text = fmt::fixed(v / CENT * CENT, 9, 2);
+    let (whole, cents) = text.split_once('.').unwrap_or((&text, "00"));
+    let cents = if cents == "00" { String::new() } else { format!(".{cents}") };
+    format!("{}{cents} LGO", fmt::group(whole))
 }
 
 /// What a vault with `collateral` (raw units, if an amount was typed) of the
@@ -316,6 +375,58 @@ mod tests {
         // Nothing typed, or not an amount: the view says that; this does not say the minimum.
         assert_eq!(ask("")["reason"], "");
         assert_eq!(ask("lots")["reason"], "");
+    }
+
+    /// The fee of `register_vault` at LEZ's floor.
+    const FEE: &str = "24404024";
+
+    #[test]
+    fn a_vault_of_the_whole_balance_is_refused_for_its_fee() {
+        // Market 1's collateral 1 is LGO, at least 10.
+        let reason = |held: &str, amount: &str, fee: Value| {
+            let request = json!({ "account": APPLICANT, "market": 1, "collateral": 1, "amount": amount, "held": held, "fee": fee });
+            ask(request)["register"]["reason"].as_str().unwrap().to_owned()
+        };
+        let all = "1000000000000";
+        assert_eq!(
+            reason(all, "1000", json!(FEE)),
+            "You hold 1,000 LGO; locking 1,000 LGO leaves too little for the fee (about 0.024 LGO). Lock at most \
+             999.96 LGO, or add LGO to this account."
+        );
+        // What it says can be locked can.
+        assert_eq!(reason(all, "999.96", json!(FEE)), "");
+        assert!(reason(all, "999.97", json!(FEE)).starts_with("You hold 1,000 LGO; locking 999.97 LGO"));
+        // More than is held is the view's to say, and nothing is said of a fee that was not read.
+        assert_eq!(reason(all, "1001", json!(FEE)), "");
+        assert_eq!(reason(all, "1000", Value::Null), "");
+        // The minimum itself is out of reach, whatever is typed.
+        for amount in ["", "5", "10"] {
+            assert_eq!(
+                reason("10000000000", amount, json!(FEE)),
+                "This market asks at least 10 LGO; this account can lock at most 9.96 LGO: it holds 10 LGO, and the \
+                 fee (about 0.024 LGO) comes out of it too. Add LGO to this account."
+            );
+        }
+        // Another token's fee does not come out of the collateral.
+        let usdl = json!({ "account": APPLICANT, "market": 1, "collateral": 0, "amount": "1000", "held": "1000000000", "fee": FEE });
+        assert_eq!(ask(usdl)["register"]["reason"], "");
+    }
+
+    #[test]
+    fn the_check_before_sending_agrees_with_the_form() {
+        let fee = FEE.parse().unwrap();
+        let funds = |collateral| vault_funds(APPLICANT, 1_000_000_000_000, collateral, fee);
+        assert_eq!(funds(999_960_000_000), Ok(()));
+        let short = funds(1_000_000_000_000).unwrap_err();
+        assert_eq!(
+            short.plain(),
+            format!(
+                "Not enough LGO. Account {} holds 1,000 LGO. Opening this vault locks 1,000 LGO and pays a fee of about \
+                 0.024 LGO. Lock at most 999.96 LGO, or add LGO to the account. Nothing was sent, and nothing was charged.",
+                crate::account_short(APPLICANT)
+            )
+        );
+        assert_eq!(short.view()["kind"], "funds");
     }
 
     #[test]
