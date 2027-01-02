@@ -193,7 +193,7 @@ pub fn vault_actions(v: &Vault, market: &Market, env: &Env) -> Actions {
     }
     out.settle_exit = crate::exits::settle_state(market, v, env).0;
     if out.settle_exit.is_empty() {
-        out.settle_exit = if slash_first { SLASH_FIRST.to_owned() } else { stake_reason(v, market, env, "settling") };
+        out.settle_exit = stake_reason(v, market, env, "settling");
     }
     out
 }
@@ -429,7 +429,8 @@ mod tests {
         };
         let overdue = at(late.now, false);
         assert_eq!((overdue.liquidate.as_str(), overdue.liquidate_exited.as_str()), (SLASH_FIRST, SLASH_FIRST));
-        assert_eq!(at(late.now, true).settle_exit, SLASH_FIRST);
+        let settle = at(late.now, true).settle_exit;
+        assert!(settle.starts_with("A handover to this vault is overdue, so it can't be settled"), "{settle}");
         // At the deadline it may still be registered.
         assert_eq!(at(late.now - 1, false).liquidate_exited, "");
         assert_eq!(at(late.now - 1, true).settle_exit, "");
