@@ -95,7 +95,7 @@ account a page shows is the account its action signs.
   window, a push running, disputes open or either automation on; an oracle account whose
   prices the node keeps fresh; any role's account while a transaction is being sent. A change
   that leaves something behind (markets, vaults, deposits or redemptions still held by the
-  account being left, and the zXMR the user's account holds) is allowed and says what stays, and waits for **Change anyway**; the app then sends `choose_account` with the warnings that were shown (a JSON array), and the module refuses a change whose warnings are not those. A
+  account being left, and the zXMR the user's account holds) is allowed and says what stays, for example "You curate zXMR-1 as Curator (Db1gh9…13Wm). If you switch to Operator (BrGB6S…ahhk), you can't manage zXMR-1 from here until you switch back. Nothing moves: the market stays with Curator.", and waits for **Change anyway**; the app then sends `choose_account` with the warnings that were shown (a JSON array), and the module refuses a change whose warnings are not those. A
   stake is never lost track of: it belongs to the account that made it.
 * **The sidebar and the switcher** choose no account. They show the Monero network and say
   that each role selects its own. There is one choice per role, and none that competes.

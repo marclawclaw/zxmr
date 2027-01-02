@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use zxmr_core::{AccountId, Instruction};
 
-use crate::{hash, Config, Result};
+use crate::{curate::attestations::join_and, hash, Config, Result};
 
 /// What an account acts as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -347,17 +347,51 @@ pub struct Change {
     pub warnings: Vec<String>,
 }
 
-/// What an account holds in the bridge, counted from its records.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// What an account holds in the bridge, from its records.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Holdings {
-    /// Markets it curates.
-    pub markets: usize,
-    /// Its vaults that are active.
-    pub vaults: usize,
-    /// Its deposit requests that are not over.
+    /// The ids of the markets it curates.
+    pub markets: Vec<u64>,
+    /// Its vaults that are active: the vault's id and its market's.
+    pub vaults: Vec<(u64, u64)>,
+    /// How many of its deposit requests are not over.
     pub deposits: usize,
-    /// Its redemption requests that are pending.
+    /// How many of its redemption requests are pending.
     pub redemptions: usize,
+}
+
+/// The zXMR an account holds. The account holds it in the token program, so it is not in the bridge's records.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Balances {
+    /// The market and the piconero, each non-zero.
+    pub held: Vec<(u64, u128)>,
+    /// A balance could not be read.
+    pub unread: bool,
+}
+
+/// An account as a sentence names it: the label the wallet gave it, else the LEZ App's default, and its short address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Named {
+    pub label: String,
+    pub short: String,
+}
+
+impl Named {
+    /// `account` (hex), with what the wallet said of it when it was chosen.
+    pub fn new(account: &str, choice: Option<&Choice>) -> Named {
+        let label = choice.map(|c| c.label.trim()).filter(|l| !l.is_empty());
+        Named {
+            label: label
+                .map_or_else(|| crate::address::default_name(&crate::address::account_address(account)), str::to_owned),
+            short: short(account),
+        }
+    }
+}
+
+impl std::fmt::Display for Named {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} ({})", self.label, self.short)
+    }
 }
 
 fn tag(v: &Value) -> &str {
@@ -373,8 +407,12 @@ pub fn holdings(records: &Value, account: &str) -> Holdings {
     let mine = |r: &Value, field: &str| r[field].as_str().is_some_and(|a| a.eq_ignore_ascii_case(account));
     let list = |k: &str| records[k].as_array().cloned().unwrap_or_default();
     Holdings {
-        markets: list("market").iter().filter(|m| mine(m, "curator")).count(),
-        vaults: list("vault").iter().filter(|v| mine(v, "operator") && tag(&v["status"]) == "Active").count(),
+        markets: list("market").iter().filter(|m| mine(m, "curator")).filter_map(|m| m["id"].as_u64()).collect(),
+        vaults: list("vault")
+            .iter()
+            .filter(|v| mine(v, "operator") && tag(&v["status"]) == "Active")
+            .filter_map(|v| Some((v["id"].as_u64()?, v["market"].as_u64()?)))
+            .collect(),
         deposits: list("deposit")
             .iter()
             .filter(|d| mine(d, "user") && matches!(tag(&d["status"]), "AwaitingPayment" | "AwaitingKeyImage"))
@@ -383,25 +421,9 @@ pub fn holdings(records: &Value, account: &str) -> Holdings {
     }
 }
 
-/// What a change of the user's account leaves behind that `check_change` cannot see: the zXMR the
-/// account holds (`balances`: market and piconero, each non-zero; `unread`: a balance could not be
-/// read). The tokens are held by the account, in the token program: only it can send them or redeem them.
-pub fn user_balance_warning(from: &str, balances: &[(u64, u128)], unread: bool) -> Option<String> {
-    let who = short(from);
-    if balances.is_empty() {
-        return unread.then(|| {
-            format!("How much zXMR {who} holds could not be read now: whatever it holds stays with {who}, and only {who} can redeem or send it.")
-        });
-    }
-    let held: Vec<String> = balances
-        .iter()
-        .map(|(market, b)| format!("{} zXMR (market {market})", crate::curate::fmt::xmr(*b, 6)))
-        .collect();
-    Some(format!(
-        "{who} holds {}: it stays with {who}, and only {who} can redeem or send it. Choose {who} again to act on it{}.",
-        held.join(" and "),
-        if unread { " (and some of what it holds could not be read now)" } else { "" }
-    ))
+/// A market by its zXMR's name, as the app says it.
+fn market_name(market: u64) -> String {
+    format!("zXMR-{market}")
 }
 
 fn short(account: &str) -> String {
@@ -432,63 +454,103 @@ pub fn oracle_refusal(config: &Config) -> Option<String> {
     ))
 }
 
-/// What changing or clearing `role`'s account `from` (not empty) leaves behind with it, in words; `held` is what
-/// it holds, when the records could be read.
-fn left_behind(role: Role, from: &str, held: Option<Holdings>) -> Vec<String> {
-    let mut w: Vec<String> = Vec::new();
-    let who = short(from);
-    // "it" for one, "them" for several.
-    let them = |n: usize| if n == 1 { "it" } else { "them" };
-    match (role, held) {
-        (Role::Curator, Some(h)) if h.markets > 0 => w.push(format!(
-            "{} curated by {who}: {} with {who}, and only {who} can change {}. Choose {who} again to act on {}.",
-            plural(h.markets, "market is", "markets are"),
-            if h.markets == 1 { "it stays" } else { "they stay" },
-            them(h.markets),
-            them(h.markets),
-        )),
-        (Role::Operator, Some(h)) if h.vaults > 0 => w.push(format!(
-            "{} of {who} {} open: {} with {who}, and only {who} can change {}, close {} or do {} duties (your node's too). Choose {who} again to act on {}.",
-            plural(h.vaults, "vault", "vaults"),
-            if h.vaults == 1 { "is" } else { "are" },
-            if h.vaults == 1 { "it stays" } else { "they stay" },
-            them(h.vaults),
-            them(h.vaults),
-            if h.vaults == 1 { "its" } else { "their" },
-            them(h.vaults),
-        )),
-        (Role::User, Some(h)) if h.deposits + h.redemptions > 0 => {
-            let n = h.deposits + h.redemptions;
-            let mut open = Vec::new();
-            if h.deposits > 0 {
-                open.push(plural(h.deposits, "deposit request", "deposit requests"));
-            }
-            if h.redemptions > 0 {
-                open.push(plural(h.redemptions, "redemption request", "redemption requests"));
-            }
-            w.push(format!(
-                "{} of {who} {} not over: only {who} can finish {}. Choose {who} again to act on {}.",
-                open.join(" and "),
-                if n == 1 { "is" } else { "are" },
-                them(n),
-                them(n),
-            ));
+/// What changing `role`'s account `from` to `to` (`None`: to no account) leaves behind with it, as one sentence or
+/// more for the person; nothing when nothing stays. Each account and market is named once, then by its label.
+/// `held` is `None` when the records could not be read. `balances` is the zXMR of the user's account.
+pub fn left_behind(
+    role: Role,
+    from: &Named,
+    to: Option<&Named>,
+    held: Option<&Holdings>,
+    balances: &Balances,
+) -> Vec<String> {
+    let stays = &from.label;
+    let switch = to.map_or("If you leave this role with no account".to_owned(), |to| format!("If you switch to {to}"));
+    let Some(held) = held else {
+        return vec![format!(
+            "What {from} holds in the bridge could not be read now. {switch}, whatever it holds stays with {stays}, and you can't act on it from here until you switch back."
+        )];
+    };
+    // What the person has, what they can't do after the change, and what stays.
+    let (have, cannot, what) = match role {
+        Role::Curator if !held.markets.is_empty() => {
+            let names = join_and(&held.markets.iter().map(|m| market_name(*m)).collect::<Vec<_>>());
+            let one = held.markets.len() == 1;
+            (
+                format!("curate {names}"),
+                format!("you can't manage {}", if one { &names } else { "them" }),
+                if one { "the market stays" } else { "the markets stay" },
+            )
         }
-        _ => {}
+        Role::Operator if !held.vaults.is_empty() => {
+            let names: Vec<_> =
+                held.vaults.iter().map(|(id, market)| format!("vault {id} of {}", market_name(*market))).collect();
+            let one = held.vaults.len() == 1;
+            (
+                format!("operate {}", join_and(&names)),
+                format!(
+                    "you and your node can't manage {} or do {} duties",
+                    if one { "it" } else { "them" },
+                    if one { "its" } else { "their" }
+                ),
+                if one { "the vault stays" } else { "the vaults stay" },
+            )
+        }
+        Role::User => {
+            let zxmr: Vec<_> = balances
+                .held
+                .iter()
+                .map(|(market, b)| format!("{} {}", crate::curate::fmt::xmr(*b, 6), market_name(*market)))
+                .collect();
+            let requests: Vec<_> = [
+                (held.deposits, "deposit request", "deposit requests"),
+                (held.redemptions, "redemption request", "redemption requests"),
+            ]
+            .into_iter()
+            .filter(|(n, ..)| *n > 0)
+            .map(|(n, one, many)| plural(n, one, many))
+            .collect();
+            let finish =
+                if held.deposits + held.redemptions == 1 { "finish this request" } else { "finish these requests" };
+            match (zxmr.is_empty(), requests.is_empty()) {
+                (true, true) if balances.unread => {
+                    return vec![format!(
+                        "How much zXMR {from} holds could not be read now. {switch}, whatever it holds stays with {stays}, and you can't redeem or send it from here until you switch back."
+                    )]
+                }
+                (true, true) => return Vec::new(),
+                (false, true) => (
+                    format!("hold {}", join_and(&zxmr)),
+                    "you can't redeem or send this zXMR".to_owned(),
+                    "the zXMR stays",
+                ),
+                (true, false) => (
+                    format!("have {} open", join_and(&requests)),
+                    format!("you can't {finish}"),
+                    if held.deposits + held.redemptions == 1 { "the request stays" } else { "the requests stay" },
+                ),
+                (false, false) => (
+                    format!("hold {}, and have {} open,", join_and(&zxmr), join_and(&requests)),
+                    format!("you can't redeem or send this zXMR, or {finish},"),
+                    "all of it stays",
+                ),
+            }
+        }
+        _ => return Vec::new(),
+    };
+    let mut said = vec![format!(
+        "You {have} as {from}. {switch}, {cannot} from here until you switch back. Nothing moves: {what} with {stays}."
+    )];
+    if role == Role::User && balances.unread {
+        said.push(format!("Some zXMR balances could not be read now, so {stays} may hold more zXMR than this says."));
     }
-    if held.is_none() {
-        w.push(format!(
-            "What {who} holds in the bridge could not be read now: it stays with {who} and needs it to act on."
-        ));
-    }
-    w
+    said
 }
 
-/// Whether `role` may act as `to` instead of its account now, and what stays
-/// behind. `sending`: a transaction is queued or running (it signs as the
-/// account now: it is let end first). `held`: what the account now holds, when
-/// the records could be read.
-pub fn check_change(config: &Config, role: Role, to: &str, sending: bool, held: Option<Holdings>) -> Change {
+/// Whether `role` may act as `to` instead of its account now. `sending`: a
+/// transaction is queued or running (it signs as the account now: it is let
+/// end first). What stays behind is [`left_behind`]'s to say.
+pub fn check_change(config: &Config, role: Role, to: &str, sending: bool) -> Change {
     let from = config.account_hex(role);
     let to = to.trim().to_ascii_lowercase();
     let mut c = Change { role: role.name().to_owned(), from: from.clone(), to: to.clone(), ..Change::default() };
@@ -510,18 +572,13 @@ pub fn check_change(config: &Config, role: Role, to: &str, sending: bool, held: 
             return c;
         }
     }
-    if from.is_empty() {
-        c.ok = true;
-        return c;
-    }
-    c.warnings = left_behind(role, &from, held);
     c.ok = true;
     c
 }
 
-/// Whether `role` may be left with no account, and what stays behind: as [`check_change`], to nothing. A role set
+/// Whether `role` may be left with no account: as [`check_change`], to nothing. A role set
 /// to none by a save of the settings is checked as a choice of another account is.
-pub fn check_clear(config: &Config, role: Role, sending: bool, held: Option<Holdings>) -> Change {
+pub fn check_clear(config: &Config, role: Role, sending: bool) -> Change {
     let from = config.account_hex(role);
     let mut c = Change { role: role.name().to_owned(), from: from.clone(), ..Change::default() };
     if from.is_empty() {
@@ -538,7 +595,6 @@ pub fn check_clear(config: &Config, role: Role, sending: bool, held: Option<Hold
             return c;
         }
     }
-    c.warnings = left_behind(role, &from, held);
     c.ok = true;
     c
 }
@@ -799,9 +855,9 @@ mod tests {
     fn changing_to_nothing_or_to_itself_is_refused() {
         let c = all_on(A);
         for to in ["", &"0".repeat(64), "12", "xyz"] {
-            assert!(check_change(&c, Role::Curator, to, false, None).refusal.starts_with("That is not an account"));
+            assert!(check_change(&c, Role::Curator, to, false).refusal.starts_with("That is not an account"));
         }
-        let same = check_change(&c, Role::Curator, A, false, None);
+        let same = check_change(&c, Role::Curator, A, false);
         assert!(!same.ok);
         assert_eq!(same.refusal, "That is the account it acts as now.");
     }
@@ -809,7 +865,7 @@ mod tests {
     #[test]
     fn a_first_choice_asks_nothing() {
         let c = legacy("");
-        let ch = check_change(&c, Role::Curator, B, false, Some(Holdings::default()));
+        let ch = check_change(&c, Role::Curator, B, false);
         assert!(ch.ok && ch.warnings.is_empty() && ch.from.is_empty() && ch.to == B, "{ch:?}");
     }
 
@@ -818,7 +874,7 @@ mod tests {
         let mut c = all_on(A);
         c.oracle.auto = true;
         c.oracle.prices.insert("ee".repeat(32), 5);
-        let ch = check_change(&c, Role::Oracle, B, false, None);
+        let ch = check_change(&c, Role::Oracle, B, false);
         assert!(!ch.ok);
         assert!(
             ch.refusal.starts_with(&format!(
@@ -829,59 +885,86 @@ mod tests {
             ch.refusal
         );
         // Another role's account is its own business.
-        assert!(check_change(&c, Role::Curator, B, false, Some(Holdings::default())).ok);
+        assert!(check_change(&c, Role::Curator, B, false).ok);
         // Nothing kept: it changes.
         c.oracle.auto = false;
         c.oracle.prices.clear();
-        assert!(check_change(&c, Role::Oracle, B, false, None).ok);
+        assert!(check_change(&c, Role::Oracle, B, false).ok);
     }
 
     #[test]
     fn a_change_while_a_transaction_is_sent_waits_for_it() {
         let c = all_on(A);
-        let ch = check_change(&c, Role::Operator, B, true, None);
+        let ch = check_change(&c, Role::Operator, B, true);
         assert!(!ch.ok);
         assert!(ch.refusal.starts_with("A transaction is being sent as the account now"));
     }
 
+    /// What changing `role`'s account from "Main" to "Spare" says.
+    fn said(role: Role, held: Holdings, balances: Balances) -> Vec<String> {
+        let name = |label: &str, short: &str| Named { label: label.into(), short: short.into() };
+        left_behind(role, &name("Main", "AAA…a"), Some(&name("Spare", "BBB…b")), Some(&held), &balances)
+    }
+
     #[test]
-    fn what_stays_behind_is_said_not_lost() {
-        let c = all_on(A);
-        let held = |h| check_change(&c, Role::Curator, B, false, Some(h));
-        assert!(held(Holdings::default()).warnings.is_empty());
-        let w = held(Holdings { markets: 2, ..Holdings::default() }).warnings;
-        assert_eq!(w.len(), 1);
-        assert!(
-            w[0].starts_with(&format!("2 markets are curated by {0}: they stay with {0}", crate::account_short(A))),
-            "{}",
-            w[0]
-        );
-        let ch = check_change(&c, Role::Operator, B, false, Some(Holdings { vaults: 1, ..Holdings::default() }));
-        assert!(ch.ok);
-        assert!(
-            ch.warnings[0].starts_with(&format!("1 vault of {0} is open: it stays with {0}", crate::account_short(A))),
-            "{}",
-            ch.warnings[0]
-        );
-        let ch = check_change(
-            &c,
-            Role::User,
-            B,
-            false,
-            Some(Holdings { deposits: 1, redemptions: 2, ..Holdings::default() }),
-        );
-        assert!(
-            ch.warnings[0].starts_with(&format!(
-                "1 deposit request and 2 redemption requests of {} are not over",
-                crate::account_short(A)
-            )),
-            "{}",
-            ch.warnings[0]
-        );
-        // Records that could not be read: said, and the change is still the person's.
-        let ch = check_change(&c, Role::Curator, B, false, None);
-        assert!(ch.ok);
-        assert!(ch.warnings[0].contains("could not be read now"));
+    fn a_change_says_once_what_stays_and_what_cannot_be_done() {
+        let curates = |markets: &[u64]| {
+            said(Role::Curator, Holdings { markets: markets.to_vec(), ..Holdings::default() }, Balances::default())
+        };
+        assert_eq!(curates(&[1]), ["You curate zXMR-1 as Main (AAA…a). If you switch to Spare (BBB…b), you can't manage zXMR-1 from here until you switch back. Nothing moves: the market stays with Main."]);
+        assert_eq!(curates(&[1, 2]), ["You curate zXMR-1 and zXMR-2 as Main (AAA…a). If you switch to Spare (BBB…b), you can't manage them from here until you switch back. Nothing moves: the markets stay with Main."]);
+        assert!(curates(&[1, 2, 5])[0].starts_with("You curate zXMR-1, zXMR-2 and zXMR-5 as Main"));
+
+        let operates = |vaults: &[(u64, u64)]| {
+            said(Role::Operator, Holdings { vaults: vaults.to_vec(), ..Holdings::default() }, Balances::default())
+        };
+        assert_eq!(operates(&[(3, 1)]), ["You operate vault 3 of zXMR-1 as Main (AAA…a). If you switch to Spare (BBB…b), you and your node can't manage it or do its duties from here until you switch back. Nothing moves: the vault stays with Main."]);
+        assert_eq!(operates(&[(3, 1), (4, 2)]), ["You operate vault 3 of zXMR-1 and vault 4 of zXMR-2 as Main (AAA…a). If you switch to Spare (BBB…b), you and your node can't manage them or do their duties from here until you switch back. Nothing moves: the vaults stay with Main."]);
+
+        // Each role's own: a curator's change says nothing of the vaults or the requests of the account.
+        let all = Holdings { vaults: vec![(1, 1)], deposits: 1, ..Holdings::default() };
+        assert!(said(Role::Curator, all.clone(), Balances::default()).is_empty());
+        assert!(said(Role::Oracle, all, Balances::default()).is_empty());
+    }
+
+    #[test]
+    fn a_change_of_the_users_account_says_the_requests_and_the_zxmr_that_stay() {
+        let user = |deposits, redemptions, held: &[(u64, u128)], unread| {
+            said(
+                Role::User,
+                Holdings { deposits, redemptions, ..Holdings::default() },
+                Balances { held: held.to_vec(), unread },
+            )
+        };
+        let two = [(1, 1_500_000_000_000), (3, 250_000_000_000)];
+        assert!(user(0, 0, &[], false).is_empty());
+        assert_eq!(user(1, 0, &[], false), ["You have 1 deposit request open as Main (AAA…a). If you switch to Spare (BBB…b), you can't finish this request from here until you switch back. Nothing moves: the request stays with Main."]);
+        assert_eq!(user(1, 2, &[], false), ["You have 1 deposit request and 2 redemption requests open as Main (AAA…a). If you switch to Spare (BBB…b), you can't finish these requests from here until you switch back. Nothing moves: the requests stay with Main."]);
+        assert_eq!(user(0, 0, &two, false), ["You hold 1.5 zXMR-1 and 0.25 zXMR-3 as Main (AAA…a). If you switch to Spare (BBB…b), you can't redeem or send this zXMR from here until you switch back. Nothing moves: the zXMR stays with Main."]);
+        assert_eq!(user(0, 1, &two[..1], false), ["You hold 1.5 zXMR-1, and have 1 redemption request open, as Main (AAA…a). If you switch to Spare (BBB…b), you can't redeem or send this zXMR, or finish this request, from here until you switch back. Nothing moves: all of it stays with Main."]);
+        // A balance that could not be read is not taken for none.
+        assert_eq!(user(0, 0, &[], true), ["How much zXMR Main (AAA…a) holds could not be read now. If you switch to Spare (BBB…b), whatever it holds stays with Main, and you can't redeem or send it from here until you switch back."]);
+        for some in [user(0, 0, &two, true), user(1, 0, &[], true)] {
+            assert_eq!(some.len(), 2);
+            assert_eq!(some[1], "Some zXMR balances could not be read now, so Main may hold more zXMR than this says.");
+        }
+    }
+
+    #[test]
+    fn records_that_could_not_be_read_are_said() {
+        let main = Named { label: "Main".into(), short: "AAA…a".into() };
+        let w = left_behind(Role::Curator, &main, None, None, &Balances::default());
+        assert_eq!(w, ["What Main (AAA…a) holds in the bridge could not be read now. If you leave this role with no account, whatever it holds stays with Main, and you can't act on it from here until you switch back."]);
+    }
+
+    #[test]
+    fn an_account_is_named_by_the_wallets_label_else_the_lez_apps_default() {
+        let id = "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0";
+        let labelled = |label: &str| Choice { label: label.into(), ..Choice::default() };
+        assert_eq!(Named::new(id, Some(&labelled("Curator"))).to_string(), "Curator (3eHkM3…11jV)");
+        for none in [None, Some(&labelled(""))] {
+            assert_eq!(Named::new(id, none).to_string(), "Account 3eHk (3eHkM3…11jV)");
+        }
     }
 
     #[test]
@@ -889,10 +972,10 @@ mod tests {
         let records = json!({
             "market": [{ "id": 1, "curator": A }, { "id": 2, "curator": B }],
             "vault": [
-                { "id": 1, "operator": A, "status": "Active" },
+                { "id": 1, "market": 2, "operator": A, "status": "Active" },
                 { "id": 2, "operator": A, "status": "Closed" },
                 { "id": 3, "operator": A, "status": { "Liquidated": {} } },
-                { "id": 4, "operator": B, "status": "Active" },
+                { "id": 4, "market": 1, "operator": B, "status": "Active" },
             ],
             "deposit": [
                 { "id": 1, "user": A, "status": { "AwaitingPayment": { "deadline": 1 } } },
@@ -904,8 +987,14 @@ mod tests {
                 { "id": 2, "user": A, "status": { "Paid": {} } },
             ],
         });
-        assert_eq!(holdings(&records, A), Holdings { markets: 1, vaults: 1, deposits: 2, redemptions: 1 });
-        assert_eq!(holdings(&records, B), Holdings { markets: 1, vaults: 1, deposits: 0, redemptions: 0 });
+        assert_eq!(
+            holdings(&records, A),
+            Holdings { markets: vec![1], vaults: vec![(1, 2)], deposits: 2, redemptions: 1 }
+        );
+        assert_eq!(
+            holdings(&records, B),
+            Holdings { markets: vec![2], vaults: vec![(4, 1)], deposits: 0, redemptions: 0 }
+        );
         assert_eq!(holdings(&Value::Null, A), Holdings::default());
     }
 
@@ -987,27 +1076,6 @@ mod tests {
             &json!([]),
         );
         assert!(!h.fraud_proof && !h.staked);
-    }
-
-    #[test]
-    fn a_change_of_the_users_account_says_how_much_zxmr_stays_in_the_old_one() {
-        let from = "b2".repeat(32);
-        assert_eq!(user_balance_warning(&from, &[], false), None);
-        let said = user_balance_warning(&from, &[(1, 1_500_000_000_000), (3, 250_000_000_000)], false).unwrap();
-        assert!(
-            said.contains(&format!(
-                "holds 1.5 zXMR (market 1) and 0.25 zXMR (market 3): it stays with {}",
-                crate::account_short(&from)
-            )),
-            "{said}"
-        );
-        assert!(said.contains(&format!("only {}", crate::account_short(&from))), "{said}");
-        // A balance that could not be read is not taken for none.
-        let unread = user_balance_warning(&from, &[], true).unwrap();
-        assert!(unread.contains("could not be read now"), "{unread}");
-        assert!(user_balance_warning(&from, &[(1, 5)], true)
-            .unwrap()
-            .contains("some of what it holds could not be read"));
     }
 
     #[test]
