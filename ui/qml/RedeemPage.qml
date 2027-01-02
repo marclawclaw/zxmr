@@ -53,7 +53,12 @@ Page {
         if (address === null || address.error !== undefined) return null
         const spend = Z.hex(address.spend)
         return client.vaults.find(v => Z.tag(v.status) !== "Closed" && !Z.body(v.status).swept
-                                       && v.reserve_address && Z.hex(v.reserve_address.spend) === spend) || null
+                                       && v.reserve_address && spendOf(v.reserve_address) === spend) || null
+    }
+    // The spend key of a vault's reserve, which the records give as an address.
+    function spendOf(reserve) {
+        const r = typeof reserve === "string" ? Z.parseAddress(reserve, market ? market.source.network : client.config.network) : reserve
+        return Z.hex(r.spend)
     }
     readonly property var balances: Object.keys(client.tokens).length > 0 ? client.tokens : null
     property string sendError: ""

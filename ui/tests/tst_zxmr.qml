@@ -7361,11 +7361,14 @@ Item {
             const view = loaded(top.loadFixture(), 1280, "redeem")
             const burn = findChild(view, "burnButton")
             compare(burn.reason, "")
-            // The address already typed becomes a vault's reserve, as the records give one.
-            const typed = Z.parseAddress(view.client.fixture.extras.redeemAddress, view.client.market(view.client.vault(4).market).source.network)
+            // The address already typed becomes a vault's reserve. The records give one as an address, and the
+            // same spend key under another form is the same reserve.
+            const network = view.client.market(view.client.vault(4).market).source.network
+            const typed = Z.parseAddress(view.client.fixture.extras.redeemAddress, network)
+            const address = Z.addressString({ spend: typed.spend, view: typed.view, subaddress: false }, network)
             const reserve = status => {
                 const all = JSON.parse(JSON.stringify(view.client.vaults))
-                Object.assign(all.find(v => Number(v.id) === 4), { status: status, reserve_address: { spend: Z.hex(typed.spend), view: Z.hex(typed.view), subaddress: false } })
+                Object.assign(all.find(v => Number(v.id) === 4), { status: status, reserve_address: address })
                 view.client.vaults = all
             }
             reserve("Active")
