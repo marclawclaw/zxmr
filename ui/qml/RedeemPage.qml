@@ -97,7 +97,7 @@ Page {
     readonly property string burnReason: {
         if (busy) return qsTr("Waiting for LEZ…")
         if (market === null) return qsTr("You hold no zXMR to burn yet.")
-        if (amountPico === "" || amountPico === "0") return qsTr("Enter an amount of %1 to burn.").arg(symbol)
+        if (amountPico === "" || amountPico === "0") return Z.decimalComma(amountField.text) || qsTr("Enter an amount of %1 to burn.").arg(symbol)
         if (held !== null && Z.num(amountPico) > held) return qsTr("You hold %1, less than that.").arg(Z.xmr(held, 6) + " " + symbol)
         if (addressField.text.trim() === "") return qsTr("Enter the Monero address to be paid at.")
         if (address === null || address.error !== undefined) return qsTr("That Monero address can't be used: see above.")
@@ -352,7 +352,7 @@ Page {
                         detail: qsTr("This burns %1 %2 for good and pays you its share of vault %3's collateral, at the vault's rate.")
                                     .arg(Z.xmr(liq.amountPico, 12)).arg(page.symbol).arg(liq.item.vault)
                         reason: liq.item.redeem.reason !== "" ? liq.item.redeem.reason
-                              : liq.amountPico === "" || liq.amountPico === "0" ? qsTr("Enter an amount of %1 to burn.").arg(page.symbol)
+                              : liq.amountPico === "" || liq.amountPico === "0" ? Z.decimalComma(liqAmount.text) || qsTr("Enter an amount of %1 to burn.").arg(page.symbol)
                               : liq.item.redeemable !== undefined && Z.num(liq.amountPico) > Z.num(liq.item.redeemable)
                                 ? qsTr("Only %1 can be redeemed from this vault now.").arg(Z.xmr(liq.item.redeemable, 6) + " " + page.symbol)
                               : page.held !== null && Z.num(liq.amountPico) > page.held ? qsTr("You hold %1, less than that.").arg(Z.xmr(page.held, 6) + " " + page.symbol)

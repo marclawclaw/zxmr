@@ -443,7 +443,7 @@ fn plain_decimal(t: &str) -> Option<(&str, &str)> {
 /// `shown`: the parameters the field was shown with (a form's defaults, a
 /// market's own): a time is read in the unit [`suffix`] gave it there.
 pub fn parse(f: &Field, text: &str, shown: &MarketParams) -> Result<u128, String> {
-    let t: String = text.trim().chars().filter(|&c| c != ',').collect();
+    let t = fmt::ungroup(text).ok_or(fmt::DECIMAL_COMMA)?;
     let value = match f.kind {
         Kind::Xmr => {
             let p = fmt::parse_xmr(&t).ok_or("Not an amount of XMR (up to 12 decimals).")?;
@@ -987,7 +987,7 @@ mod tests {
         assert_eq!(parse(f("timelock"), "2.5.1", &main()), Err("Not a number of days.".to_owned()));
         assert_eq!(parse(f("max_price_age"), "x", &main()), Err("Not a number of hours.".to_owned()));
         assert_eq!(parse(f("max_price_age"), "0.5", &main()), Ok(1_800_000));
-        assert_eq!(parse(f("max_price_age"), "1,5", &main()), Ok(15 * 3_600_000));
+        assert_eq!(parse(f("max_price_age"), "1,5", &main()), Err(fmt::DECIMAL_COMMA.to_owned()));
         assert_eq!(parse(f("timelock"), "100000000", &main()), Err("Too long.".to_owned()));
         assert_eq!(
             parse(f("timelock"), "99999999999999999999999999999999999999999", &main()),
@@ -1073,6 +1073,15 @@ mod tests {
         let mut p = with("timelock", u128::from(MAX_PERIOD) + 1);
         p.reporter_reward_bps = 10_001;
         assert!(validate(&p, None).unwrap_err().starts_with("Market timelock"));
+    }
+
+    #[test]
+    fn a_decimal_comma_is_refused() {
+        let p = defaults(Net::Mainnet);
+        for (key, text) in [("curator_fee_bps", "0,7"), ("min_amount", "0,5"), ("timelock", "1,5"), ("min_confirmations", "1,0")] {
+            let f = fields().find(|f| f.key == key).unwrap();
+            assert_eq!(parse(f, text, &p), Err(fmt::DECIMAL_COMMA.to_owned()), "{key}");
+        }
     }
 
     #[test]

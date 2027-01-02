@@ -133,13 +133,15 @@ fn operator_hex(text: &str) -> String {
 /// the view knows them; else raw units) as units; `None` if it is not one, or
 /// is above a `u128`.
 pub fn parse_units(text: &str, meta: Option<&TokenMeta>) -> Option<u128> {
-    let t: String = text.trim().chars().filter(|&c| c != ',').collect();
-    fmt::parse_decimal(&t, meta.and_then(|m| m.decimals).unwrap_or(0))
+    fmt::parse_decimal(&fmt::ungroup(text)?, meta.and_then(|m| m.decimals).unwrap_or(0))
 }
 
 /// Why an amount of a token is not one, in words: `known` begins it when the
 /// token's decimals are known ("An amount of", "The stake is an amount of").
-fn units_error(meta: Option<&TokenMeta>, known: &str, unknown: &str) -> String {
+fn units_error(text: &str, meta: Option<&TokenMeta>, known: &str, unknown: &str) -> String {
+    if fmt::ungroup(text).is_none() {
+        return fmt::DECIMAL_COMMA.to_owned();
+    }
     match meta {
         Some(TokenMeta { decimals: Some(_), symbol }) => {
             let name = symbol.as_deref().filter(|s| !s.is_empty()).unwrap_or("the token");
@@ -356,7 +358,7 @@ fn remove(m: &Market, operator: &str, vault: Option<&Vault>, env: &Env) -> Plann
 fn add_stake(m: &Market, text: &str, env: &Env) -> Planned {
     let meta = env.stake_meta(m);
     let Some(amount) = parse_units(text, meta.as_ref()).filter(|&a| a > 0) else {
-        return Err(refuse(units_error(meta.as_ref(), "An amount of", "A whole number of units above zero.")));
+        return Err(refuse(units_error(text, meta.as_ref(), "An amount of", "A whole number of units above zero.")));
     };
     let ix = Instruction::AddStake { market: m.id, amount };
     Ok(Plan::now(
@@ -372,7 +374,7 @@ fn add_stake(m: &Market, text: &str, env: &Env) -> Planned {
 fn unstake(m: &Market, text: &str, env: &Env) -> Planned {
     let meta = env.stake_meta(m);
     let Some(amount) = parse_units(text, meta.as_ref()).filter(|&a| a > 0) else {
-        return Err(refuse(units_error(meta.as_ref(), "An amount of", "A whole number of units above zero.")));
+        return Err(refuse(units_error(text, meta.as_ref(), "An amount of", "A whole number of units above zero.")));
     };
     if amount > m.stake {
         return Err(refuse(format!("More than the stake ({}).", fmt::units(m.stake, meta.as_ref()))));
@@ -530,6 +532,9 @@ pub fn parse_minimum(text: &str, meta: Option<&TokenMeta>) -> Result<u128, Strin
             None => "Give the least collateral a vault registers with, in the token's smallest units (0 for none)."
                 .to_owned(),
         });
+    }
+    if fmt::ungroup(text).is_none() {
+        return Err(fmt::DECIMAL_COMMA.to_owned());
     }
     parse_units(text, meta).ok_or_else(|| match named {
         Some(n) => format!("An amount of {n} (0 for none)."),
@@ -858,6 +863,7 @@ pub fn check(d: &OpenDraft, env: &Env) -> Result<Opening, Refusal> {
     let stake_meta = env.token_meta(&hex::encode(specs[stake_index].token));
     let Some(stake) = parse_units(&d.stake, stake_meta.as_ref()).filter(|&s| s > 0) else {
         return Err(refuse(units_error(
+            &d.stake,
             stake_meta.as_ref(),
             "The stake is an amount of",
             "The stake is a whole number of units above zero.",
@@ -1347,6 +1353,8 @@ mod tests {
         assert_eq!(add.summary, "Lock 1,251 USDL from your account into the market's stake");
         assert_eq!(err("add_stake", json!({ "amount": "1.0000001" })), "An amount of USDL above zero.");
         assert_eq!(err("add_stake", json!({ "amount": "0" })), "An amount of USDL above zero.");
+        assert_eq!(err("add_stake", json!({ "amount": "1,5" })), fmt::DECIMAL_COMMA);
+        assert_eq!(err("unstake", json!({ "amount": "1,5" })), fmt::DECIMAL_COMMA);
         assert_eq!(err("add_stake", json!({ "amount": "" })), "An amount of USDL above zero.");
         let un = ok("unstake", json!({ "amount": "100" }));
         assert_eq!(un.mode, "timelock");
@@ -1571,6 +1579,7 @@ mod tests {
             "Give the least collateral a vault registers with: an amount of USDL (0 for none)."
         );
         assert_eq!(err("minimum", json!({ "index": 0, "amount": "lots" })), "An amount of USDL (0 for none).");
+        assert_eq!(err("minimum", json!({ "index": 0, "amount": "0,5" })), fmt::DECIMAL_COMMA);
         assert_eq!(err("minimum", json!({ "index": 9, "amount": "1" })), "No such collateral.");
         // Read back from the program's own JSON, as the change on the timelock.
         let v: Value = serde_json::from_str(&p.instruction).unwrap();

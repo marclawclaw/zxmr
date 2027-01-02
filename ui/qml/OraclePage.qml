@@ -83,7 +83,7 @@ Page {
 
     // "165.8" in `decimals` places as base units (a decimal string), more than zero; null if it is not one.
     function toBase(text, decimals) {
-        const m = /^([0-9]*)(?:\.([0-9]*))?$/.exec(String(text || "").trim().replace(/,/g, ""))
+        const m = /^([0-9]*)(?:\.([0-9]*))?$/.exec(Z.ungroup(text))
         if (!m || (m[1] === "" && (m[2] === undefined || m[2] === ""))) return null
         let frac = m[2] || ""
         if (frac.length > decimals) return null
@@ -457,7 +457,7 @@ Page {
                 readonly property string reason: page.postReason(item)
                 readonly property string postReasonText: reason !== "" ? reason
                     : price.text.trim() === "" ? qsTr("Type a price first.")
-                    : typed === "" ? (places > 0 ? qsTr("A number above zero, with at most %1 decimals.").arg(places) : qsTr("A whole number above zero."))
+                    : typed === "" ? Z.decimalComma(price.text) || (places > 0 ? qsTr("A number above zero, with at most %1 decimals.").arg(places) : qsTr("A whole number above zero."))
                     : page.posting ? qsTr("Posting…") : ""
                 property string keepError: ""
                 property bool keepBusy: false

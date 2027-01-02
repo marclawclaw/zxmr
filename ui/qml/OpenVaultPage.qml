@@ -146,7 +146,7 @@ Page {
         if (operate.error !== "") return qsTr("What the market asks could not be read (%1).").arg(operate.error)
         if (register === null) return qsTr("Reading what the market asks…")
         if (register.reason !== "") return register.reason
-        if (amountRaw === "") return qsTr("Give the collateral to lock, in %1.").arg(symbol)
+        if (amountRaw === "") return Z.decimalComma(amountField.text) || qsTr("Give the collateral to lock, in %1.").arg(symbol)
         if (held && Z.num(amountRaw) > Z.num(held.balance))
             return qsTr("You hold %1; that is more.").arg(client.collateral(market, option.index, held.balance))
         if (termsProblem !== "") return termsProblem

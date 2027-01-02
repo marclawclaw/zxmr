@@ -240,10 +240,24 @@ function xmr(p, digits) {
     return group(parts[0]) + (parts.length > 1 ? "." + parts[1] : "")
 }
 
+// A typed number without the commas that group its thousands: "1,000.5" is
+// "1000.5". null if a comma stands anywhere else: "1,5" is somebody's one and a
+// half, and must not be read as 15. zxmr_module's fmt::ungroup says the same.
+function ungroup(text) {
+    var t = String(text === undefined || text === null ? "" : text).trim()
+    if (t.indexOf(",") < 0) return t
+    return /^[1-9][0-9]{0,2}(,[0-9]{3})+(\.[0-9]*)?$/.test(t) ? t.replace(/,/g, "") : null
+}
+
+// Why a typed number is refused for its comma; "" if that is not why.
+function decimalComma(text) {
+    return ungroup(text) === null ? "Write the decimals after a point, as in 1.5: a comma only groups thousands, as in 1,000." : ""
+}
+
 // "2.5" → "2500000000000" (piconero, a decimal string); null if it isn't
 // an amount of XMR.
 function parseXmr(text) {
-    var t = String(text || "").trim().replace(/,/g, "")
+    var t = ungroup(text)
     var m = /^([0-9]*)(?:\.([0-9]*))?$/.exec(t)
     if (!m || (m[1] === "" && (m[2] === undefined || m[2] === ""))) return null
     var frac = m[2] || ""
@@ -492,6 +506,12 @@ function relative(when, now) {
     return dt >= 0 ? "in " + duration(dt) : duration(-dt) + " ago"
 }
 
+// When anyone may release an unpaid deposit (the program's cancel_deposit): the market's grace after the
+// deadline, in which a payment already made can still be proven. The bond then goes to the operator.
+function releasableAt(deadline, market) {
+    return num(deadline) + num(market.params.payment_grace)
+}
+
 // A moment as a fixture words it, in UTC ("12 Jan 2027, 14:05 UTC"): fixtures only. The app's are the
 // module's, in the time zone of Settings (ZxmrClient.momentText).
 function fixtureMoment(ms) {
@@ -569,7 +589,7 @@ function vaultOpen(v) {
 // decimals is "1250000000". null if it is not an amount, has more decimals
 // than the token, is nothing, or is more than a u128.
 function parseUnits(text, decimals) {
-    var t = String(text === undefined || text === null ? "" : text).trim().replace(/,/g, "")
+    var t = ungroup(text)
     var m = /^([0-9]*)(?:\.([0-9]*))?$/.exec(t)
     if (!m || (m[1] === "" && (m[2] === undefined || m[2] === ""))) return null
     var frac = m[2] || ""

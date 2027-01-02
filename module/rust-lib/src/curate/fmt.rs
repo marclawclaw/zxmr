@@ -107,11 +107,31 @@ pub fn parse_bps(text: &str, max: u64) -> Option<u64> {
     (b <= max).then_some(b)
 }
 
-/// A decimal amount of XMR ("2.5", commas allowed) as piconero; `None` if it
+/// Why text whose comma does not group thousands is refused.
+pub const DECIMAL_COMMA: &str = "Write the decimals after a point, as in 1.5: a comma only groups thousands, as in 1,000.";
+
+/// A typed number without the commas that group its thousands ("1,000.5" is
+/// "1000.5"). `None` if a comma stands anywhere else: "1,5" is somebody's one
+/// and a half, and must not be read as 15.
+pub fn ungroup(text: &str) -> Option<String> {
+    let t = text.trim();
+    if !t.contains(',') {
+        return Some(t.to_owned());
+    }
+    let (whole, frac) = t.split_once('.').map_or((t, None), |(w, f)| (w, Some(f)));
+    let mut groups = whole.split(',');
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    let first = groups.next().filter(|g| (1..=3).contains(&g.len()) && digits(g) && !g.starts_with('0'));
+    if first.is_none() || !groups.all(|g| g.len() == 3 && digits(g)) || frac.is_some_and(|f| f.contains(',')) {
+        return None;
+    }
+    Some(t.replace(',', ""))
+}
+
+/// A decimal amount of XMR ("2.5", "1,000") as piconero; `None` if it
 /// is not an amount of XMR (more than 12 decimals, or above a `u64`).
 pub fn parse_xmr(text: &str) -> Option<u64> {
-    let t: String = text.trim().chars().filter(|&c| c != ',').collect();
-    parse_decimal(&t, DECIMALS as u32).and_then(|v| u64::try_from(v).ok())
+    parse_decimal(&ungroup(text)?, DECIMALS as u32).and_then(|v| u64::try_from(v).ok())
 }
 
 /// Text as a whole number of units with `decimals` decimals: "1.5" with 6 is
@@ -378,6 +398,11 @@ mod tests {
     fn parses_amounts_and_percentages() {
         assert_eq!(parse_xmr("2.5"), Some(2_500_000_000_000));
         assert_eq!(parse_xmr("10,000"), Some(10_000_000_000_000_000));
+        assert_eq!(parse_xmr("1,234,567.5"), Some(1_234_567_500_000_000_000));
+        // A comma for the decimals is refused, never dropped: "1,5" is not 15.
+        for t in ["1,5", "0,5", "0,500", "1,50", "1,5000", "1000,000", ",5", "1,", "1,,000", "1.000,5"] {
+            assert_eq!(parse_xmr(t), None, "{t}");
+        }
         assert_eq!(parse_xmr(".5"), Some(500_000_000_000));
         assert_eq!(parse_xmr("5."), Some(5_000_000_000_000));
         assert_eq!(parse_xmr("18000.000000000001"), Some(18_000_000_000_000_001));

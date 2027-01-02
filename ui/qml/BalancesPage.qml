@@ -102,7 +102,7 @@ Page {
                 busy: page.busy
                 detail: qsTr("Locks %1 more from your account in the market's escrow.").arg(page.units(page.addRaw))
                 reason: !page.active ? qsTr("The vault is not active.")
-                      : page.addRaw === "" ? qsTr("Give an amount in %1.").arg(page.symbol)
+                      : page.addRaw === "" ? Z.decimalComma(addField.text) || qsTr("Give an amount in %1.").arg(page.symbol)
                       : page.held && Z.num(page.addRaw) > Z.num(page.held.balance) ? qsTr("Your account holds %1.").arg(page.units(page.held.balance)) : ""
                 onConfirmed: page.send("add_collateral", { op: "add_collateral", vault: Z.num(page.vault.id), amount: page.addRaw })
             }
@@ -119,7 +119,7 @@ Page {
                 detail: qsTr("Pays %1 of the vault's collateral to your account.").arg(page.units(page.takeRaw))
                 reason: !page.active ? qsTr("The vault is not active.")
                       : vault && Z.num(vault.open_challenges) > 0 ? qsTr("A reported spend is open: justify it first.")
-                      : page.takeRaw === "" ? qsTr("Give an amount in %1.").arg(page.symbol)
+                      : page.takeRaw === "" ? Z.decimalComma(takeField.text) || qsTr("Give an amount in %1.").arg(page.symbol)
                       : page.limit === null ? qsTr("The vault owes XMR and its collateral has no price: the program cannot judge the ratio.")
                       : Z.num(page.takeRaw) > Z.num(vault.collateral) ? qsTr("The vault holds %1.").arg(page.units(vault.collateral))
                       : Z.num(page.takeRaw) > page.limit ? qsTr("The secure ratio (%1) needs %2 for what the vault may owe: at most %3 can leave.")

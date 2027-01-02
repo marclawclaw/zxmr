@@ -155,6 +155,15 @@ Item {
             compare(Z.parseXmr("18446744.073709551616"), null)
             compare(Z.parseXmr("1.0000000000001"), null)
             compare(Z.parseXmr("1e3"), null)
+            compare(Z.parseXmr("1,234,567.5"), "1234567500000000000")
+            // A comma for the decimals is refused, never dropped: "1,5" is not 15.
+            const commas = ["1,5", "0,5", "0,500", "1,50", "1,5000", "1000,000", ",5", "1,", "1,,000", "1.000,5"]
+            for (const text of commas) {
+                compare(Z.parseXmr(text), null, text)
+                compare(Z.parseUnits(text, 9), null, text)
+                verify(Z.decimalComma(text) !== "", text)
+            }
+            for (const text of ["", "1.5", "1,000", "1,000.5", "abc"]) compare(Z.decimalComma(text), "", text)
             compare(Z.parseXmr(""), null)
             compare(Z.xmrExact(2500000000000), "2.500000000000")
             compare(Z.xmrExact("18446744073709551615"), "18,446,744.073709551615")
@@ -6210,6 +6219,23 @@ Item {
             compare(calls.find(c => c.m === "justify_spend").a, [vault, payTx, '[{"redemption":19}]', "", ""])
         }
 
+        // A deposit nobody paid holds the vault's capacity: once the market's grace is over, the operator releases it.
+        function test_activities_release_an_unpaid_deposit() {
+            const { view, calls } = loadedRecording("operate", 1280, "operate/activities")
+            const client = view.client
+            const d = client.deposits.find(x => x.status.AwaitingPayment && Number(x.vault) === 4)
+            const grace = Number(client.market(client.vault(4).market).params.payment_grace)
+            const button = () => findChild(view, "releaseDeposit_" + d.id)
+            client.now = d.status.AwaitingPayment.deadline + grace
+            tryVerify(() => findAll(view, it => it.visible && /not paid in time/.test(String(it.text)), []).length > 0, 2000)
+            verify(!button() || !button().visible)
+            client.now += 1
+            tryVerify(() => button() !== null && button().visible, 2000)
+            confirm(view, "releaseDeposit_" + d.id)
+            tryVerify(() => calls.some(c => c.m === "submit"), 1000)
+            compare(JSON.parse(calls.find(c => c.m === "submit").a[0]), { op: "cancel_deposit", deposit: Number(d.id) })
+        }
+
         // The wallet app still shows an earlier payment, and refuses this one: what to do about it.
         function test_activities_the_wallet_app_is_showing_another_payment() {
             const view = loaded("operate", 1280, "operate/activities", fx => {
@@ -6980,6 +7006,19 @@ Item {
             view.client.now += 3600000
             tryVerify(() => item.text !== before, 1000)
             compare(left()[0], item)
+        }
+
+        // Past its deadline a deposit is not to be paid any more; a payment already made can still be proven.
+        function test_a_deposit_not_paid_in_time_is_not_offered_for_payment() {
+            const view = loaded(top.loadFixture(), 1280, "deposit/17")
+            const d = view.client.deposits.find(x => Number(x.id) === 17)
+            verify(findChild(view, "payCard").visible)
+            view.client.now = d.status.AwaitingPayment.deadline + 1
+            tryVerify(() => !findChild(view, "payCard").visible, 1000)
+            verify(!findChild(view, "payWalletButton").visible)
+            verify(findChild(view, "proveCard").visible)
+            verify(findAll(view, it => it.visible && /Do not pay now/.test(String(it.text)), []).length === 1)
+            verify(findAll(view, it => it.visible && /\b0 s left/.test(String(it.text)), []).length === 0)
         }
 
         // As time passes the words about a liquidated vault change; the amount being typed stays.

@@ -47,7 +47,7 @@ Page {
     readonly property string reserveReason: {
         if (sending) return qsTr("Reserving your capacity on LEZ…")
         if (vault === null) return qsTr("Choose an operator first.")
-        if (amountPico === "" || amountPico === "0") return qsTr("Enter an amount of XMR to mint.")
+        if (amountPico === "" || amountPico === "0") return Z.decimalComma(amountField.text) || qsTr("Enter an amount of XMR to mint.")
         if (market && Z.num(amountPico) < Z.num(market.params.min_amount)) return qsTr("The smallest deposit is %1.").arg(Z.xmrAmount(market.params.min_amount))
         const free = Z.vaultCapacity(vault, market)
         if (Z.num(amountPico) > free)

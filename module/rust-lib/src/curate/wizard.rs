@@ -575,14 +575,14 @@ fn param_problems(d: &Draft, env: &Env) -> Vec<Vec<Problem>> {
 /// the wizard knows them; else raw units), in units; `None` if it is not one,
 /// or is above a `u128`.
 pub fn parse_units(text: &str, meta: Option<&TokenMeta>) -> Option<u128> {
-    let t: String = text.trim().chars().filter(|&c| c != ',').collect();
-    fmt::parse_decimal(&t, meta.and_then(|m| m.decimals).unwrap_or(0))
+    fmt::parse_decimal(&fmt::ungroup(text)?, meta.and_then(|m| m.decimals).unwrap_or(0))
 }
 
 fn stake_problems(d: &Draft, meta: Option<&TokenMeta>) -> Vec<Problem> {
     let mut out = vec![];
     if parse_units(&d.stake, meta).is_none_or(|s| s == 0) {
         let message = match meta.filter(|m| m.decimals.is_some()) {
+            _ if fmt::ungroup(&d.stake).is_none() => fmt::DECIMAL_COMMA.to_owned(),
             Some(m) => {
                 format!(
                     "The stake is an amount of {} above zero.",
@@ -1229,6 +1229,8 @@ mod tests {
         assert_eq!(step3(&d, Some(&nodec))[0].message, "The stake is a whole number of units above zero.");
         d.stake = "0".into();
         assert_eq!(reason(&step3(&d, Some(&lgo))), "Needed before going on: stake.");
+        d.stake = "1,5".into();
+        assert_eq!(step3(&d, Some(&lgo))[0].message, fmt::DECIMAL_COMMA);
         d.stake = "50".into();
         assert!(step3(&d, Some(&lgo)).is_empty());
         // More decimals than the token has.
