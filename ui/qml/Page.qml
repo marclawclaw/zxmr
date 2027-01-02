@@ -19,6 +19,9 @@ Item {
 
     signal backRequested()
 
+    // Scrolls `item` into view once it is laid out, if what shows leaves it out.
+    function reveal(item) { Qt.callLater(() => { if (item && item.visible) Theme.scrollIntoView(item, scroll) }) }
+
     // The scroll area covers the whole page, margins included, so the wheel scrolls the page wherever
     // it is over it: the margins are padding inside the area, not space beside it.
     LogosScrollView {

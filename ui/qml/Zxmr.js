@@ -565,6 +565,11 @@ function approved(market, operator) {
     return list.indexOf(hex(operator)) >= 0
 }
 
+// A capacity in words, cut to four decimals and never rounded up: what it says can be deposited.
+function capacityText(piconero) {
+    return xmrAmount(Math.floor(num(piconero) / 1e8) * 1e8)
+}
+
 // How much more a vault can take, in piconero: under the market's cap per
 // operator (an operator not approved takes nothing) and under what its
 // collateral secures at the market's price. The market's stake and exposure

@@ -122,6 +122,15 @@ ColumnLayout {
                                     color: Theme.palette.textSecondary
                                     font.pixelSize: Theme.typography.secondaryText
                                 }
+                                Item { Layout.fillWidth: true }
+                                // What opening the row offers: without it nothing says that the row opens.
+                                LogosText {
+                                    objectName: "operatorOpens"
+                                    visible: !item.open
+                                    text: (item.row && item.row.actions.length > 0 ? item.row.actions[0].label : qsTr("Details")) + " ›"
+                                    color: Theme.palette.primary
+                                    font.pixelSize: Theme.typography.secondaryText
+                                }
                             }
                             LogosText {
                                 objectName: "operatorSummary"
@@ -196,7 +205,7 @@ ColumnLayout {
                                         primary: spec !== null && spec.primary
                                         onClicked: {
                                             const a = button.spec
-                                            list.act({ title: a.title, intro: a.intro, fields: [],
+                                            list.act({ title: a.title, intro: a.intro, cancels: a.action === "cancel", fields: [],
                                                        request: v => list.planRequest(a.action, a.args) })
                                         }
                                     }

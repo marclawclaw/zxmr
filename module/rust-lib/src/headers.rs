@@ -383,6 +383,10 @@ fn push_failure_reason(error: &str) -> String {
         let who = if error.contains("monero_node_module") { "your Monero node" } else { "LEZ (lez_core)" };
         return format!("{who} did not answer");
     }
+    // Another relayer's headers were final first: these are on LEZ, and nothing is wrong.
+    if error.contains("AlreadyFinal") {
+        return "another relayer's headers became final first, so the next ones on your list were already on LEZ".to_owned();
+    }
     if let Some(rest) = error.strip_prefix("busy:") {
         return format!("your node was busy{}", rest.trim_end_matches('.'));
     }
@@ -568,6 +572,8 @@ pub fn push_text(env: &Value) -> Result<Value> {
                 format!(
                     "The automatic catch-up stopped{progress}: {reason}. What was sent stays sent; your node tries again by itself, after a pause."
                 )
+            } else if env["error"].as_str().is_some_and(|e| e.contains("AlreadyFinal")) {
+                format!("The push stopped{progress}: {reason}. What was sent stays sent; push again for the headers still missing.")
             } else if sent > 0 || count > 0 {
                 format!("The push stopped{progress}: {reason}. What was sent stays sent; push again when it is back.")
             } else {
@@ -1206,6 +1212,11 @@ mod tests {
         assert_eq!(
             t["line"],
             "The push stopped after 2 of 12 header transactions: header 5: lez_core: not sent: the sequencer refused. What was sent stays sent; push again when it is back."
+        );
+        let t = push_text(&json!({ "stage": "failed", "count": 11, "sent": 0, "error": "claims refused: AlreadyFinal" })).unwrap();
+        assert_eq!(
+            t["line"],
+            "The push stopped after 0 of 11 header transactions: another relayer's headers became final first, so the next ones on your list were already on LEZ. What was sent stays sent; push again for the headers still missing."
         );
         let t = push_text(&json!({ "stage": "failed", "error": "the configured account is not staked on the attestation (call stake)" }))
             .unwrap();

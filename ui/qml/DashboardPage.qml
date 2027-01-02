@@ -117,7 +117,7 @@ Item {
                         LogosStatCard {
                             label: qsTr("Issued / most per operator")
                             value: Z.xmr(modelData.issued, 2) + " / " + (approved ? Z.xmr(market.params.max_per_operator, 0) : "—") + " XMR"
-                            caption: qsTr("%1 XMR still free").arg(Z.xmr(Z.vaultCapacity(modelData, market), 2))
+                            caption: qsTr("%1 still free").arg(Z.capacityText(Z.vaultCapacity(modelData, market)))
                             valueFontSizeMode: Text.HorizontalFit
                         }
                         LogosStatCard {

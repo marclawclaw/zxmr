@@ -39,7 +39,7 @@ Page {
                 curatorFee: Z.bps(m.params.curator_fee_bps),
                 opFees: fees.text,
                 ops: fees.count === 1 ? qsTr("1 operator") : qsTr("%1 operators").arg(fees.count),
-                capacity: fees.count > 0 ? Z.xmrAmount(capacity, 1) : qsTr("Closed"),
+                capacity: fees.count > 0 ? Z.capacityText(capacity) : qsTr("Closed"),
                 open: fees.count > 0,
                 // Why it cannot be minted in yet, said under its greyed button.
                 reason: fees.count > 0 ? "" : qsTr("No operator is taking deposits yet.")

@@ -131,6 +131,7 @@ Page {
     readonly property var flow: client.vaultFlow
     readonly property bool flowBusy: flow !== null && (flow.state === "working" || flow.state === "waiting")
     property bool confirming: false
+    onConfirmingChanged: if (confirming) reveal(actionCard)
     property string message: ""
     property string messageError: ""
 
@@ -573,6 +574,7 @@ Page {
         }
 
         Card {
+            id: actionCard
             objectName: "actionCard"
             visible: page.flow === null
             ActionRow {

@@ -11,7 +11,7 @@ import "Zxmr.js" as Z
 // program will do, when, and the exact instruction `zxmr_module.submit` is
 // given. Nothing is sent before Send; the account that signs is the app's.
 //
-// `begin(spec)` opens it: `{ title, intro, fields: [{ key, label, value,
+// `begin(spec)` opens it: `{ title, intro, cancels (it withdraws a change: the buttons say so), fields: [{ key, label, value,
 // suffix, hint, options: [{ value, label }] } or { heading }], request: (values) => ({ method, args }) }`
 // (a field with `options` is chosen from them; with `other: "Another … (paste it)"` too,
 // the last choice, which opens the text field for a value that is not listed). The
@@ -250,7 +250,8 @@ LogosDialog {
             id: cancel
             objectName: "dialogCancel"
             visible: dlg.step !== "sent"
-            text: qsTr("Cancel")
+            // Beside an action that cancels something, "Cancel" would say both.
+            text: dlg.spec && dlg.spec.cancels ? qsTr("Keep it") : qsTr("Cancel")
             onClicked: dlg.close()
         },
         LogosButton {
@@ -284,7 +285,7 @@ LogosDialog {
             visible: dlg.step === "confirm"
             variant: LogosButton.Variant.Primary
             enabled: dlg.planOk && !dlg.sending
-            text: dlg.sending ? qsTr("Sending…") : dlg.frozen === null ? qsTr("Reading…") : qsTr("Send")
+            text: dlg.sending ? qsTr("Sending…") : dlg.frozen === null ? qsTr("Reading…") : dlg.spec && dlg.spec.cancels ? qsTr("Cancel the change") : qsTr("Send")
             onClicked: dlg.sendNow()
         },
         LogosButton {

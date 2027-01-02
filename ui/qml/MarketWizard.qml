@@ -760,6 +760,17 @@ LogosDialog {
         }
 
         // ── Review and sent ─────────────────────────────────────────────
+        PlanSummary {
+            id: summaryView
+            objectName: "wizSummary"
+            Layout.fillWidth: true
+            visible: wiz.step >= wiz.reviewStep
+            client: wiz.client
+            plan: wiz.frozen
+            confirming: wiz.step === wiz.reviewStep
+            sendError: wiz.step >= wiz.reviewStep ? wiz.sendError : ""
+            sentNote: wiz.step === wiz.reviewStep + 1 ? wiz.sentNote : ""
+        }
         // What the market starts with, every collateral and every group of parameters as set
         // (the module's rulesGroups): each group a heading over a table of label and value,
         // two pairs a line when there is room.
@@ -813,17 +824,6 @@ LogosDialog {
                 }
             }
         }
-        PlanSummary {
-            id: summaryView
-            objectName: "wizSummary"
-            Layout.fillWidth: true
-            visible: wiz.step >= wiz.reviewStep
-            client: wiz.client
-            plan: wiz.frozen
-            confirming: wiz.step === wiz.reviewStep
-            sendError: wiz.step >= wiz.reviewStep ? wiz.sendError : ""
-            sentNote: wiz.step === wiz.reviewStep + 1 ? wiz.sentNote : ""
-        }
         LogosText {
             objectName: "wizResolveError"
             Layout.fillWidth: true
@@ -833,16 +833,6 @@ LogosDialog {
             wrapMode: Text.Wrap
         }
 
-        // Why the button is greyed out.
-        LogosText {
-            id: reasonText
-            objectName: "wizReason"
-            Layout.fillWidth: true
-            visible: wiz.step < wiz.reviewStep && wiz.reason !== ""
-            text: wiz.reason
-            color: Theme.palette.textTertiary
-            wrapMode: Text.Wrap
-        }
         LogosText {
             objectName: "wizSendReason"
             Layout.fillWidth: true
@@ -894,6 +884,18 @@ LogosDialog {
         }
     ]
     rightActions: [
+        // Why the button is greyed out: beside it, where it shows however long the step is.
+        LogosText {
+            id: reasonText
+            objectName: "wizReason"
+            Layout.fillWidth: true
+            Layout.maximumWidth: 300
+            visible: wiz.step < wiz.reviewStep && wiz.reason !== ""
+            text: wiz.reason
+            color: Theme.palette.textTertiary
+            font.pixelSize: Theme.typography.secondaryText
+            wrapMode: Text.Wrap
+        },
         // A greyed button still answers a press: the fields to fix are marked.
         Item {
             id: nextWrap
