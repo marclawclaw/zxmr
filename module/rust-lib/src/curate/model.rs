@@ -277,6 +277,10 @@ pub struct Vault {
     pub status: Status,
     #[serde(default)]
     pub open_challenges: u64,
+    /// When the key image of a handover paid to it is first due (the handovers' records say it): after that the
+    /// vault may be slashed, and until it is, neither settled nor liquidated.
+    #[serde(skip)]
+    pub handover_due: Option<u64>,
 }
 
 impl Vault {
@@ -383,9 +387,14 @@ impl Records {
                 Some(a) => serde_json::from_value(a.clone()).map_err(|e| format!("{key} records: {e}")),
             }
         }
+        let mut vaults: Vec<Vault> = list(v, "vault")?;
+        for paid in v["handover"].as_array().into_iter().flatten().map(|h| &h["status"]["Paid"]) {
+            let Some(vault) = vaults.iter_mut().find(|v| paid["to"] == v.id) else { continue };
+            vault.handover_due = vault.handover_due.into_iter().chain(paid["deadline"].as_u64()).min();
+        }
         Ok(Records {
             markets: list(v, "market")?,
-            vaults: list(v, "vault")?,
+            vaults,
             deposits: list(v, "deposit")?,
             redemptions: list(v, "redemption")?,
         })

@@ -161,6 +161,10 @@ pub fn settle_state(m: &Market, v: &Vault, env: &Env) -> (String, String, Option
         "The vault owes nothing now: there is nothing to settle.".to_owned()
     } else if !v.is_active() {
         "The vault is already settled or liquidated.".to_owned()
+    } else if v.handover_due.is_some_and(|due| now > due) {
+        "A handover to this vault is overdue, so it can't be settled: first its operator registers the handover's key \
+         image, or the vault is slashed for it."
+            .to_owned()
     } else if price.is_none() {
         "No price has been posted for its collateral: one has to be posted, after the time below, before it can be settled."
             .to_owned()
@@ -586,6 +590,16 @@ mod tests {
         feed.timestamp = Some(after.now);
         let reason = exit(&m, &announced, &after)["settle"]["reason"].clone();
         assert_eq!(reason, "", "{reason}");
+        // A handover paid to it past its deadline comes first: settling would pre-empt the slash.
+        let overdue = |deadline: u64| {
+            let mut f = fixture();
+            f["calls"]["records"]["handover"] = json!([{ "id": 31, "from": 4, "amount": 1, "bond": "1", "status": { "Paid": { "to": id, "deadline": deadline } } }]);
+            let mut v = records_of(&f).vault(id).unwrap().clone();
+            v.exit = announced.exit.clone();
+            exit(&m, &v, &after)["settle"]["reason"].as_str().unwrap().to_owned()
+        };
+        assert!(overdue(after.now - 1).starts_with("A handover to this vault is overdue, so it can't be settled"));
+        assert_eq!(overdue(after.now), "");
         // What a holder sees: the same state, in Use, with the price it would settle at.
         let mut recs = records.clone();
         recs.vaults.iter_mut().find(|v| v.id == id).unwrap().exit.as_mut().unwrap().settling = Some(env.now);
