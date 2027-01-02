@@ -308,7 +308,9 @@ effect at …*, *Approved, taking deposits*, and gives *Withdraw and close* whil
 waits (all the collateral back at once, no exit delay). Each of the other reasons
 the form cannot send yet (a vault there already, an amount over your balance,
 terms the program refuses, the wallet closed or not granted, the market
-unverified) is the text under the button.
+unverified) is the text under the button. Once the vault is open the page shows it in place of
+the form (its number, where its approval stands, what is locked, its terms and its reserve), so
+nothing is checked against a balance that the vault itself took.
 The reserve account is picked in the Monero wallet app, never preselected: nothing is
 shown (no wallet, no address) and nothing is chosen, whatever wallets the backend
 lists, until the person raises `monero.wallet.receive_address { primary: true }` with
@@ -542,7 +544,7 @@ allow-list like every call; each answers `{ ok, result | error }`):
 does not (the clock, local names, token metadata, the feeds): `client.now` and `client.curateEnv`.
 The clock moves every 15 s. `CurateQuery` and `OperateQuery` with `followsClock` ask again as it
 does, quietly (nothing greys, a failed answer keeps the last one), for the views whose words or
-actions depend on the time.
+actions depend on the time; Relay · Headers asks `headers_times` again with it too.
 The module answers from the records it last read (the cache is dropped by
 `submit`), so no number goes through JavaScript: a refusal names its `field`.
 

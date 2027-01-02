@@ -253,8 +253,10 @@ pub struct FeedError {
 }
 
 impl FeedError {
-    /// The error with its sentence: how many posts failed, what the last said, and when it tries again.
-    pub fn new(message: String, failures: u32, at: u64, retry_in_ms: u64) -> FeedError {
+    /// The error with its sentence: how many posts failed, what the last said, and when it tries again (`next`).
+    /// The sentence gives the time of day, since the app does not read it again while only the wait has changed.
+    pub fn new(message: String, failures: u32, at: u64, next: u64, now: u64) -> FeedError {
+        let retry_in_ms = next.saturating_sub(now);
         let times = if failures == 1 {
             "The last post of this feed failed".to_owned()
         } else {
@@ -263,7 +265,7 @@ impl FeedError {
         let again = if retry_in_ms == 0 {
             "Trying again at the next look.".to_owned()
         } else {
-            format!("Trying again in {}.", crate::curate::fmt::duration(retry_in_ms))
+            format!("Trying again at {}.", crate::timefmt::clock(next))
         };
         let text = format!("{times}: {message} {again}");
         FeedError { message, failures, at, retry_in_ms, text }
