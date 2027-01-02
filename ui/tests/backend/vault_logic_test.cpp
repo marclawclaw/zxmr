@@ -208,8 +208,16 @@ private slots:
         const Registered refused = afterRegister(true, obj("{\"ok\":false,\"error\":\"not approved\"}"));
         QVERIFY(!refused.ok);
         QCOMPARE(refused.error, QStringLiteral("not approved"));
+        QVERIFY(!refused.sending && !refused.unsure && refused.refusal.isEmpty());
         QVERIFY(!afterRegister(true, obj("{\"ok\":false}")).error.isEmpty());
+        // What the job said of its LEZ transaction is kept.
+        const Registered poor = afterRegister(true, obj("{\"ok\":false,\"error\":\"Not enough LGO.\",\"sending\":true,"
+                                                        "\"unsure\":false,\"refusal\":{\"kind\":\"funds\"}}"));
+        QVERIFY(poor.sending && !poor.unsure);
+        QCOMPARE(poor.refusal.value(QStringLiteral("kind")).toString(), QStringLiteral("funds"));
+        // No answer: the job may have been queued all the same.
         QVERIFY(!afterRegister(false, {}).ok);
+        QVERIFY(afterRegister(false, {}).unsure);
         QVERIFY(!afterRegister(true, {}).ok);
     }
 };

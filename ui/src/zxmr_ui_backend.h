@@ -89,12 +89,12 @@ private:
     // A zxmr_module call that is a background job (job_logic.h): `start` makes the call and gives
     // its reply to the callback it is handed (answered, { ok, result | error }); then job_status is
     // polled each second. `current` says whether the flow is still the one that asked (else it
-    // stops without a word), `note` gets the job's sentence while it runs, and `done` the
+    // stops without a word), `note` gets the job's sentence while it runs (and whether it is on its LEZ transaction), and `done` the
     // { ok, result | error } the blocking call used to answer, once the job ends.
     using JobReply = std::function<void(bool answered, const QJsonObject &reply)>;
     using JobStart = std::function<void(JobReply)>;
     using JobCurrent = std::function<bool()>;
-    using JobNote = std::function<void(const QString &)>;
+    using JobNote = std::function<void(const QString &text, bool sending)>;
     void followJob(const JobStart &start, const JobCurrent &current, const JobNote &note, const JobReply &done);
     void pollJob(qulonglong job, int failedPolls, const JobCurrent &current, const JobNote &note, const JobReply &done);
 
@@ -138,7 +138,7 @@ private:
     // Opening a vault, one at a time.
     bool vaultBusy() const;
     void publishVault(const QString &step, const QString &state, const QString &error = QString(),
-                      const QString &note = QString());
+                      const QString &note = QString(), const QJsonObject &refusal = {}, bool unsure = false);
     void publishReserves(const QJsonObject &status, const QJsonObject &wallets, const QString &network);
     void checkReserve();
     void registerNow();

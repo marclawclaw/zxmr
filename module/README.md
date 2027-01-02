@@ -64,7 +64,7 @@ their strings on the configured network. `u64`s stay numbers.
   address, above all the bridge's own, and an account the wallet has no key for are refused with why.
   `unusable_accounts(accounts_json)` says the same of a list, for the app to grey them out. The signers of
   every send are checked too, so a role left on such an account gets a sentence, not the wallet's
-  `wallet FFI error 99`. When the wallet has the keys and still answers 99, the error names `lez_core` as the likely cause:
+  `wallet FFI error 99`. When the wallet has the keys and still answers 99, the error (`unsent.rs`) names `lez_core` as the likely cause:
   Logos's 0.8.1 marks no account as signing (#46), and its version number does not tell it from the build that does. `account` is a hex id or base58
   address, or the entry the LEZ wallet gave through LIP 601's `lez.accounts.select` (`{ ref, kind: "public", label }`, `ref`
   the CAIP-10 account `lez:<LEZ network>:<base58 id>`, the network (testnet, devnet, local, custom) as the app matched it with the wallet's sequencer: another namespace's, a malformed one or a private account is refused); the module
@@ -388,13 +388,18 @@ maps the contract onto them):
   does not parse fails at once as before; otherwise it answers
   `{ ok: true, result: <job> }` in milliseconds, and `job_status(job)` reads the job:
   `{ job, kind, label, state (queued|running|done|failed), text, step, ahead,
-  queuedAt, startedAt, finishedAt, elapsedMs, result, error, sent, txs }`. `sent` is
+  queuedAt, startedAt, finishedAt, elapsedMs, result, error, refusal, sending, unsure, sent, txs }`.
+  `refusal` is null, or `{ kind, cause, text, technical }` when the job failed on a transaction that was not
+  sent (`unsent.rs`): `cause` and `text` say why and what to do, `technical` is the wallet's code with the
+  simulator's own message, and `kind` is "funds" when the account holds too little. `error` is then the cause
+  and the text. `sending` says the job got as far as its LEZ transaction, and `unsure` that LEZ may have taken
+  one although the send failed. `sent` is
   the state of the job's LEZ transactions in one phrase once they are in a block
   and what they cost ("Included in LEZ block 1234, fee 0.0268 LGO", "Included in LEZ blocks 7 and 9,
   fees 0.0536 LGO"; without LEZ's receipts "fee at most 0.0268 LGO", the most offered; "" until then)
   and `txs` the hashes, blocks and fees. Every send is worded by the states of a LEZ
-  transaction: *sending* (before it is accepted), *refused* ("Refused by LEZ,
-  nothing was sent: …"), *sent* (accepted, not yet in a block), *not included*
+  transaction: *sending* (before it is accepted), *refused* ("Not enough LGO. …
+  This transaction was not sent and cost nothing."), *sent* (accepted, not yet in a block), *not included*
   ("Sent, but not included in a LEZ block in time: it may still be included"),
   *included* ("Included in LEZ block N") and *failed* ("Failed: included in LEZ
   block N, but the program refused it there"). `text` is the
