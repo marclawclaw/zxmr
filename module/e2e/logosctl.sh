@@ -46,7 +46,8 @@
 #   SettleJustification); the redemption is Paid and the depositor wallet
 #   holds the output. Market 2's redemption is paid and justified the same
 #   way from reserve2; then its operator withdraws native collateral, paid
-#   back from the escrow. Then a dispute: a watcher, a second daemon with an
+#   back from the escrow. With RISC0_DEV_MODE=1 a private account is then sent
+#   0.1 zXMR and redeems it. Then a dispute: a watcher, a second daemon with an
 #   account of its own (`autoWatch`), and `zxmr_smoke forge`, one false header
 #   claim by a staked forger; the watcher lists it in `suspicious_headers`, is
 #   told to challenge it (as a person would, with the app's Challenge button),
@@ -793,6 +794,47 @@ if [ "$LEZ" = 1 ]; then
   zxmr submit "str:{\"op\":\"withdraw_collateral\",\"vault\":$VAULT2,\"amount\":\"$WITHDRAW\"}" > /dev/null
   check "vault 2's collateral" "$(zxmr get vault "$VAULT2")" "int(r['collateral']) == $NATIVE_COLLATERAL - $WITHDRAW"
   check "the escrow paid it out" "$(zxmr collateral 2 0 str:)" "int(r['escrowBalance']) == $before - $WITHDRAW"
+
+  # A real proof takes minutes and 10 GB, so this runs where nothing is proven for real.
+  if [ "${RISC0_DEV_MODE:-0}" = 1 ]; then
+    log "a private account receives 0.1 zXMR-1 and redeems it (docs/private-accounts.md)"
+    lez() { CALL_TIMEOUT=300000 call lez_core "$@"; }
+    lez_sync() { lez sync_to_block "$(lez get_current_block_height)" > /dev/null; }
+    PRIVATE=$(get "$(lez create_account_private)" 'r')
+    FEES=100000000000
+    shielded=$(lez transfer_shielded_owned "$ME" "$PRIVATE" "$(python3 -c "print(($FEES).to_bytes(16, 'little').hex())")" "str:" false)
+    check "LGO sent to the private account" "$shielded" "r['success']"
+    lez_sync
+    check "the wallet reads it" "$(lez get_balance "$PRIVATE" false)" "int(r) == $FEES"
+    zxmr send_zxmr "str:{\"market\":1,\"from\":\"$ME\",\"fromLabel\":\"Payer\",\"to\":\"$PRIVATE\",\"toLabel\":\"Hidden\",\"toVia\":\"wallet\",\"amount\":\"0.1\"}" > /dev/null
+
+    entry=$(python3 - "$PRIVATE" << 'EOF'
+import json, sys
+n, out = int(sys.argv[1], 16), ""
+while n:
+    n, d = divmod(n, 58)
+    out = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"[d] + out
+zeros = len(sys.argv[1]) // 2 - len(bytes.fromhex(sys.argv[1]).lstrip(b"\0"))
+print(json.dumps({"ref": "lez:local:" + "1" * zeros + out, "kind": "private", "label": "Hidden"}))
+EOF
+    )
+    check "an operator is not a private account" "$(zxmr account_change operator "str:$entry")" \
+      "not r['ok'] and \"can't act from a private account\" in r['refusal']"
+    shown=$(get "$(zxmr account_change user "str:$entry")" 'r["warnings"]')
+    zxmr choose_account user "str:$entry" "str:$shown" > /dev/null
+    check "the depositor's role is the private account" "$(zxmr role_accounts)" "r['user']['private'] and r['user']['account'] == '$PRIVATE'"
+    check "it holds 0.1 zXMR-1" "$(zxmr token 1 str:)" "r['balance'] == '100000000000'"
+    redeem() { printf 'str:{"op":"request_redemption","vault":%s,"amount":"%s","address":"%s"}' "$VAULT" "$1" "$DEPOSITOR"; }
+    nope=$( (zxmr submit "$(redeem 200000000000)") 2>&1 || true)
+    check "more than it holds is refused, and nothing is burned" "$(printf '%s' "$nope" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" "'FAIL' in r"
+    check "it still holds 0.1 zXMR-1" "$(zxmr token 1 str:)" "r['balance'] == '100000000000'"
+    hidden=$(zxmr submit "$(redeem 100000000000)")
+    check "the private account's zXMR is burned" "$(zxmr token 1 str:)" "r['balance'] == '0'"
+    check "its redemption waits for the operator" "$(zxmr get redemption "$(get "$hidden" 'r["id"]')")" \
+      "'Pending' in r['status'] and r['user'] == '$PRIVATE' and int(r['amount']) == 100000000000"
+    shown=$(get "$(zxmr account_change user "str:$ME")" 'r["warnings"]')
+    zxmr choose_account user "str:$ME" "str:$shown" > /dev/null
+  fi
 
   log "wallet module: the depositor wallet received the redemption"
   wallet_close
