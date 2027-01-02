@@ -7019,16 +7019,96 @@ Item {
             verify(!reserve.possible)
             compare(reserve.reason, "Enter an amount of XMR to mint.")
             field.text = "0.0001"
-            compare(reserve.reason, "The smallest deposit is 0.001 XMR.")
+            tryCompare(reserve, "reason", "The smallest deposit is 0.001 XMR.")
             field.text = "2.5"
-            verify(reserve.possible)
+            tryVerify(() => reserve.possible, 1000)
             // More than the vault has free: the program would refuse it, so it is greyed with how much fits.
             field.text = "1000000"
-            verify(!reserve.possible)
+            tryVerify(() => /^This vault/.test(reserve.reason), 1000)
             verify(/^This vault can take [0-9.,]+ XMR more at most\. Enter less, or choose another operator\.$/.test(reserve.reason), reserve.reason)
             // What it says fits, fits.
             field.text = reserve.reason.match(/take ([0-9.,]+) XMR/)[1].replace(/,/g, "")
-            verify(reserve.possible, reserve.reason)
+            tryVerify(() => reserve.possible, 1000, reserve.reason)
+        }
+
+        // What the app knows would be refused is greyed out, with why and what to do beside it.
+        function test_use_says_why_not_data() {
+            const none = f => top.asAll(f, ""), noAccount = "Select the depositor's account first: at the top of this page."
+            const answer = more => f => { none(f); f.curateCalls.use_view["[{}]"] = Object.assign({ liquidations: {}, settlements: {} }, more) }
+            return [
+                { tag: "mint, no account", screen: "market/1", button: "reserveButton", f: none, why: noAccount },
+                { tag: "mint, the bond is more than the account holds", screen: "market/1", button: "reserveButton",
+                  f: f => f.calls.collateral["1"]["0"].balance = "10000000",
+                  why: "Your bond is 20.73 USDL, but this account holds 10.00 USDL. Add funds or enter less." },
+                { tag: "burn, no account", screen: "redeem", button: "burnButton", f: none, why: noAccount },
+                { tag: "burn, more than the account holds", screen: "redeem", button: "burnButton", f: f => f.extras.redeemAmount = "5",
+                  why: "You hold 4.75 zXMR, less than that." },
+                { tag: "a redemption's collateral, before its deadline", screen: "redeem", button: "takeCollateral19",
+                  why: "Available after 2026-12-13 03:40 UTC (in 17 h 40 min) if the operator hasn't delivered." },
+                { tag: "a deposit's collateral, before its deadline", screen: "deposit/15", button: "takeCollateralButton",
+                  why: "Available after 2026-12-12 17:00 UTC (in 7 h) if the operator hasn't delivered." },
+                { tag: "a liquidated vault, no account", screen: "redeem", button: "redeemLiquidated4", why: noAccount,
+                  f: answer({ liquidations: { "4": { vault: 4, market: 1, line: "", redeemable: "1", payouts: { text: "" }, redeem: { text: "Redeem", reason: "" } } } }) },
+                { tag: "a settlement, no account", screen: "redeem", button: "settleVault12", why: noAccount,
+                  f: answer({ settlements: { "12": { vault: 12, market: 1, line: "", price: "", settle: { text: "Settle", detail: "", reason: "" } } } }) }
+            ]
+        }
+        function test_use_says_why_not(d) {
+            const f = top.loadFixture()
+            if (d.f) d.f(f)
+            const view = loaded(f, 1280, d.screen)
+            tryVerify(() => findChild(view, d.button) !== null && findChild(view, d.button + "Ask").visible, 2000)
+            tryCompare(findChild(view, d.button + "Reason"), "text", d.why, 2000)
+            verify(findChild(view, d.button + "Reason").visible)
+            verify(!findChild(view, d.button + "Ask").enabled)
+        }
+
+        // No account is selected: no other role's balance is shown as the depositor's.
+        function test_mint_shows_no_balance_without_an_account() {
+            const f = top.loadFixture()
+            f.calls.get_config.accounts.user = ""
+            const view = loaded(f, 1280, "market/1")
+            const line = () => findAll(findChild(view, "mintCard"), it => it.visible && it.label === "Your USDL", [])[0]
+            tryVerify(() => line() !== undefined, 2000)
+            compare(line().value, "—, select an account")
+        }
+
+        // An answer about what was typed before does not enable the button for what is typed now.
+        function test_a_changed_amount_waits_for_its_own_answer() {
+            const view = loaded(top.loadFixture(), 1280, "market/1")
+            const reserve = findChild(view, "reserveButton"), field = findChild(view, "amountField")
+            tryVerify(() => reserve.possible, 2000)
+            field.text = "0.0001"
+            verify(!reserve.possible)
+            tryCompare(reserve, "reason", "The smallest deposit is 0.001 XMR.")
+            // The same question asked again (the records are read again) keeps its answer, and the question to the person.
+            field.text = "2.5"
+            tryVerify(() => reserve.possible, 1000)
+            reserve.asking = true
+            view.client.refresh()
+            tryVerify(() => !view.client.loading, 3000)
+            wait(50)
+            verify(reserve.asking)
+            // Liquidated since it was picked.
+            view.client.vaults = view.client.vaults.filter(v => Z.num(v.id) !== 4)
+            compare(reserve.why, "This operator can't take deposits now. Choose another.")
+        }
+
+        // A burn that went through is said, and the emptied form is not found wanting until it is used again.
+        function test_a_burn_that_went_through_is_said() {
+            const view = loaded(top.loadFixture(), 1280, "redeem")
+            const burn = findChild(view, "burnButton"), notice = findChild(view, "burnedNotice"), amount = findChild(view, "burnAmount")
+            tryVerify(() => burn.possible, 2000)
+            verify(!notice.visible)
+            top.confirmClick(view, "burnButton")
+            tryVerify(() => notice.visible, 2000)
+            verify(/ now owes you 1\.2 XMR\. Follow it under Your redemptions\.$/.test(notice.message), notice.message)
+            compare(amount.text, "")
+            verify(!findChild(view, "burnButtonReason").visible)
+            verify(!findChild(view, "burnButtonAsk").enabled)
+            amount.text = "0"
+            verify(!notice.visible)
+            compare(findChild(view, "burnButtonReason").text, "Enter an amount of zXMR-EMB to burn.")
         }
 
         // Mint's steps and forms say what to do in plain words.
@@ -7182,8 +7262,7 @@ Item {
             findChild(view, "addressField").text = view.client.fixture.extras.redeemAddress
             const amount = findAll(view, it => it.placeholderText === "1.2", [])[0]
             amount.text = "1.2"
-            wait(100)
-            compare(burn.reason, "")
+            tryCompare(burn, "reason", "", 1000)
             const ask = findChild(view, "burnButtonAsk")
             ask.clicked()
             wait(50)
@@ -10201,6 +10280,11 @@ Item {
         function test_use_data() {
             const paid = "b3b6".repeat(16)
             const type = fields => view => { for (const k of Object.keys(fields)) find(view, k).text = fields[k] }
+            // Past every deadline, as the module then says.
+            const late = view => {
+                view.client.fixture.curateCalls.use_view["[{}]"].claims = { deposits: { "15": { reason: "" } }, redemptions: { "19": { reason: "" } } }
+                view.client.now = 5000000000000
+            }
             return [
                 { tag: "reserve", screen: "market/1", name: "reserveButton", send: "submit", spend: "request_deposit",
                   says: ["bond of 20.73 USDL is locked now, out of " + you] },
@@ -10214,9 +10298,9 @@ Item {
                   set: view => view.client.backend.proofsJson = JSON.stringify({ 17: { deposit: 17, step: "prove", state: "failed", wallet: "main", requestId: "s4",
                                                                               txid: paid, error: "3 confirmations, 10 needed", keyHeld: true } }) },
                 { tag: "a deposit's collateral", screen: "deposit/15", name: "takeCollateralButton", send: "submit", spend: "claim_deposit_default",
-                  says: ["instead of receiving", "signed by " + you], set: view => view.client.now = 5000000000000 },
+                  says: ["instead of receiving", "signed by " + you], set: late },
                 { tag: "a redemption's collateral", screen: "redeem", name: "takeCollateral", send: "submit", spend: "claim_redemption_default",
-                  says: ["instead of in XMR", "signed by " + you], set: view => view.client.now = 5000000000000 },
+                  says: ["instead of in XMR", "signed by " + you], set: late },
                 { tag: "burn", screen: "redeem", name: "burnButton", send: "submit", spend: "request_redemption", says: ["for good"] }
             ]
         }

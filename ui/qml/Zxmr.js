@@ -510,6 +510,27 @@ function priceOf(market, index) {
     return c && c.price ? c.price : null
 }
 
+// Why the collateral owed for deposit or redemption `id` cannot be taken now, "" when it can: `query` is an
+// OperateQuery of use_view (holder.rs, `claims`).
+function claimReason(query, kind, id) {
+    var claims = query.result && query.result.claims ? query.result.claims[kind] : null
+    if (claims && claims[String(id)]) return claims[String(id)].reason
+    return query.error !== "" ? "Whether it can be taken yet could not be checked (" + query.error + ")." : "Checking whether it can be taken yet…"
+}
+
+// How far the attestation this node reads has come, as zxmr_module's rules take it (its `Clock`): the program's
+// deadlines wait while it is behind. null until it is read.
+function attestationClock(att) {
+    var tip = att && att.chain ? att.chain.tip : null
+    if (!tip || !att.stalls || !att.program) return null
+    return {
+        program: att.program,
+        tip: num(tip.timestamp) * num(att.config && att.config.second || 1000),
+        stalls: { advanced_at: num(att.stalls.advanced_at),
+                  stalls: (att.stalls.stalls || []).map(function (s) { return [num(s[0]), num(s[1])] }) }
+    }
+}
+
 // The value of `piconero` at `price` collateral units per XMR.
 function value(piconero, price) {
     return price ? num(piconero) * num(price.collateral_per_xmr) / PICONERO : null

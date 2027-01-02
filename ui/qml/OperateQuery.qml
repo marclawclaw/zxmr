@@ -23,6 +23,10 @@ QtObject {
     property var result: null
     property bool pending: false
     property string error: ""
+    // Whether the last answer (or `error`) is to `request` as it is now: false while a changed one is asked, and
+    // not for the same one asked again. A button that acts on what is typed waits for it.
+    readonly property bool current: request !== null && request !== undefined && answeredFor === JSON.stringify(request)
+    property string answeredFor: ""
     // Answers go to the question that asked them: a later one makes an earlier unwanted.
     property int asked: 0
     property bool waiting: false
@@ -38,6 +42,7 @@ QtObject {
     function again() {
         asked++
         if (request === null || request === undefined) {
+            answeredFor = ""
             error = ""
             result = null
             pending = false
@@ -50,7 +55,7 @@ QtObject {
 
     function ask() {
         if (request === null || request === undefined) return
-        const mine = ++asked, quiet = !pending
+        const mine = ++asked, quiet = !pending, question = JSON.stringify(request)
         waiting = true
         const args = request.args.map(a => a !== null && typeof a === "object" ? JSON.stringify(a) : a)
         args.push(JSON.stringify(Object.assign({ now: client.now }, client.curateEnv)))
@@ -62,6 +67,7 @@ QtObject {
             query.error = err || ""
             const next = err ? null : r
             if (JSON.stringify(next) !== JSON.stringify(query.result)) query.result = next
+            query.answeredFor = question
             query.pending = false
         })
     }
