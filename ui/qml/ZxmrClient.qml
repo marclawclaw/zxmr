@@ -708,7 +708,7 @@ QtObject {
     // zxmr_module runs its calls that send to LEZ or build a proof (submit,
     // register_vault, prove_deposit, register_deposit_key_image,
     // register_handover_key_image, justify_spend, report_spend, initialize,
-    // create_token, feed_create, feed_post, forge_header) as background jobs,
+    // create_token, feed_create, feed_post, forge_header, send_zxmr) as background jobs,
     // one after the other, so a long one holds nothing else back. Each answers
     // at once `{ ok: true, result: job }`, job being `{ job (a number), kind,
     // label, state ("queued" | "running" | "done" | "failed"), text (a sentence

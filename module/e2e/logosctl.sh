@@ -726,6 +726,15 @@ if [ "$LEZ" = 1 ]; then
     shown=$(get "$(zxmr account_change user "str:$ME")" 'r["warnings"]')
     zxmr choose_account user "str:$ME" "str:$shown" > /dev/null
     check "back to the first account" "$(zxmr token 1 str:)" "r['holdingExists'] and r['balance'] == '1500000000000'"
+
+    log "zxmr_module: 0.05 zXMR-2 sent to an account that never held any"
+    send() { printf 'str:{"market":2,"from":"%s","fromLabel":"Payer","to":"%s","toLabel":"Watcher","toVia":"wallet","amount":"%s"}' "$ME" "$WATCHER" "$1"; }
+    check "more than the balance is not offered" "$(zxmr send_plan "$(send 1.5)" 'str:{}')" "'less than that' in r['reason']"
+    check "the plan says it creates the holding" "$(zxmr send_plan "$(send 0.05)" 'str:{}')" "r['reason'] == '' and r['creates'] != ''"
+    zxmr send_zxmr "$(send 0.05)" > /dev/null
+    check "the recipient holds it" "$(zxmr token 2 "str:$WATCHER")" "r['holdingExists'] and r['balance'] == '50000000000'"
+    check "the sender holds the rest" "$(zxmr token 2 str:)" "r['balance'] == '950000000000'"
+    check "it is listed as sent" "$(zxmr sends)" "[s['outcome'] for s in r] == ['sent']"
   fi
 
   log "zxmr_module: a redemption of 0.5 zXMR-1 to the depositor wallet (the zXMR burned)"
@@ -737,7 +746,7 @@ if [ "$LEZ" = 1 ]; then
   red2=$(zxmr submit "str:{\"op\":\"request_redemption\",\"vault\":$VAULT2,\"amount\":\"$REDEEM\",\"address\":\"$DEPOSITOR\"}")
   check "market 2's redemption requested" "$red2" '"id" in r'
   REDEMPTION2=$(get "$red2" 'r["id"]')
-  check "0.5 zXMR-2 burned" "$(zxmr token 2 str:)" "r['balance'] == '500000000000'"
+  check "0.5 zXMR-2 burned" "$(zxmr token 2 str:)" "r['supply'] == '500000000000'"
 
   log "the operator's duties (tools/demo-operator.sh): pay it from the reserve, then justify the spend"
   export C PW OPERATOR_VAULT=$VAULT OPERATOR_RESERVE=$RESERVE OPERATOR_STATE=$work/operator-state.json
