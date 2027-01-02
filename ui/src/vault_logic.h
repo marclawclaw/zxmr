@@ -70,6 +70,11 @@ QJsonObject decodeReply(const QString &value);
 struct Registered {
     bool ok = false;
     QString error;
+    // When it did not: whether the reserve wallet had signed (the step that failed is LEZ's), whether LEZ may have
+    // taken the vault all the same, and zxmr_module's { kind, cause, text, technical } when nothing was sent.
+    bool sending = false;
+    bool unsure = false;
+    QJsonObject refusal;
 };
 Registered afterRegister(bool answered, const QJsonObject &reply);
 

@@ -74,6 +74,7 @@ pub mod service;
 pub mod signer;
 pub mod spending;
 pub mod timefmt;
+pub mod unsent;
 pub mod verify;
 pub mod view;
 pub mod wallet;
@@ -157,12 +158,6 @@ fn wallet_refused_with(error: &str, code: &str) -> bool {
     error.split("wallet FFI error ").skip(1).any(|rest| rest.split(|c: char| !c.is_ascii_digit()).next() == Some(code))
 }
 
-/// Whether `error` is the wallet refusing a transaction because its
-/// simulation reverted: nothing was sent and nothing was paid.
-fn simulation_refused(error: &str) -> bool {
-    error.starts_with("Refused by LEZ, nothing was sent") && wallet_refused_with(error, "26")
-}
-
 /// Build a transaction and send it. The attestation program accepts only the
 /// exact root a transaction claims, and every header pushed changes it, so one
 /// the wallet's simulation refused is built again from fresh reads if `moved`
@@ -179,7 +174,7 @@ fn resend_while_attestation_moves<B, T>(
         let built = build()?;
         match send(&built) {
             Ok(sent) => return Ok((built, sent)),
-            Err(e) if attempt < ATTESTATION_ATTEMPTS && simulation_refused(&e) && moved(&built) => {
+            Err(e) if attempt < ATTESTATION_ATTEMPTS && unsent::would_fail(&e) && moved(&built) => {
                 again();
                 attempt += 1;
             }
@@ -201,6 +196,18 @@ pub trait Lez {
         message: Vec<u8>,
         actor_programs: Vec<String>,
     ) -> Result<Value>;
+    /// Why the send with these arguments fails when it is simulated, in the simulator's words: [`Lez::send`]
+    /// gives only a code. Nothing is sent. None when it does not fail, or the client cannot say.
+    fn revert_reason(
+        &self,
+        _accounts: &[String],
+        _root: u64,
+        _signers: &[bool],
+        _message: &[u8],
+        _actor_programs: &[String],
+    ) -> Option<String> {
+        None
+    }
     /// A public account as `get_account_public` returns it:
     /// `{ nonce, actor_states: [{ program, data }] }`, hex. `Ok(Value::Null)`
     /// when lez_core answers nothing, which it does for a missing account and
@@ -678,6 +685,18 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         let ownership = MessageSignature::parse(&signature).map_err(|e| format!("{e:?}"))?;
         ownership.verify(&reserve_address, message.as_bytes()).map_err(|e| format!("ownership: {e:?}"))?;
         Ok(Instruction::RegisterVault { market, collateral_index, reserve_address, ownership, collateral, terms })
+    }
+
+    /// Refuse a vault whose collateral and fee are more LGO than the operator's account holds: both come out of
+    /// the same balance. Collateral in another token is not checked. Fees that cannot be read count as none.
+    pub fn check_vault_funds(&self, market: MarketId, index: CollateralIndex, collateral: u128) -> Result<()> {
+        let operator = self.config.account_of(Role::Operator)?;
+        let held = self.collateral(market, index, Some(operator))?;
+        if held.asset != CollateralAsset::Native {
+            return Ok(());
+        }
+        let fee = self.lez.fee_state().map_or(0, |fees| spending::estimate(spending::Spend::RegisterVault, 1, &fees));
+        operate::vault_funds(&hex::encode(operator), held.balance, collateral, fee).map_err(|e| e.to_string())
     }
 
     /// The text a reserve wallet signs to open a vault in `market` for the

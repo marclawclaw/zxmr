@@ -64,10 +64,21 @@ Page {
         id: operate
         client: page.client
         request: page.markets.length > 0 && page.market && page.client.hasRole("operator")
-                 ? { method: "operate_view", args: [{ account: page.client.operatorAccount, market: Z.num(page.market.id),
-                                                      collateral: page.option ? page.option.index : null, amount: amountField.text }] }
+                 ? { method: "operate_view", args: [Object.assign({ account: page.client.operatorAccount, market: Z.num(page.market.id),
+                                                                    collateral: page.option ? page.option.index : null, amount: amountField.text },
+                                                                  page.funds)] }
                  : null
     }
+    // The LEZ fee of opening a vault (raw units of LGO), "" until it is read: it comes out of the same balance
+    // as LGO collateral, so the form counts it.
+    property string fee: ""
+    function readFee() {
+        client.call("spend_estimate", [JSON.stringify({ items: [{ spend: "register_vault" }] })], function (err, r) {
+            if (!err && r && r.fee) page.fee = String(r.fee)
+        })
+    }
+    // What the module checks the amount against, once both are read: only LGO collateral shares its balance with the fee.
+    readonly property var funds: option && held && Z.isNative(option.c.spec.token) && fee !== "" ? { held: String(held.balance), fee: fee } : {}
     readonly property var answer: operate.result
     readonly property var register: answer ? answer.register : null
 
@@ -168,6 +179,11 @@ Page {
                  bondBps: bondBps, feeBps: feeBps, wallet: wallet.name }
     }
 
+    // The page shows: what may have changed while it did not.
+    function enter() {
+        refreshWallets()
+        readFee()
+    }
     function refreshWallets() {
         client.listReserveWallets()
         client.readAutomation()
@@ -186,8 +202,8 @@ Page {
 
     readonly property int marketId: market ? Z.num(market.id) : -1
     onMarketIdChanged: { confirming = false; pickedCollateral = -1; readMessage() }
-    onVisibleChanged: if (visible) refreshWallets()
-    Component.onCompleted: if (visible) refreshWallets()
+    onVisibleChanged: if (visible) enter()
+    Component.onCompleted: if (visible) enter()
     // The person is in the Monero wallet app, opening the account or granting access: what they did
     // is read as soon as it is done, so the page needs no "read again".
     readonly property alias refresher: refreshTimer
@@ -212,15 +228,20 @@ Page {
         case "grant":
             return state === "done" ? qsTr("Your node may sign for %1.").arg(w)
                                     : qsTr("Check that your node may sign for %1.").arg(w)
+        case "sign":
+            return state === "now" ? qsTr("Signing the reserve message with %1's spend key…").arg(w)
+                 : state === "done" ? qsTr("%1 signed the reserve message.").arg(w)
+                                    : qsTr("Sign the reserve message with %1.").arg(w)
         case "send":
-            return state === "now" ? qsTr("Signing the reserve message with %1's spend key and sending it to LEZ…").arg(w)
-                 : state === "done" ? qsTr("Signed and sent.") : qsTr("Sign the reserve message and send it to LEZ.")
+            return state === "now" ? qsTr("Registering the vault on LEZ and locking its collateral…")
+                 : state === "done" ? qsTr("The vault is registered on LEZ and its collateral is locked.")
+                                    : qsTr("Register the vault on LEZ and lock its collateral.")
         }
         return step
     }
 
     readonly property var stepRows: {
-        const steps = ["unlock", "grant", "send"]
+        const steps = ["unlock", "grant", "sign", "send"]
         const at = flow ? (flow.step === "done" ? steps.length : steps.indexOf(flow.step)) : -1
         return steps.map((s, i) => ({ step: s,
             state: !flow ? "todo" : i < at ? "done" : i > at ? "todo"
@@ -554,6 +575,18 @@ Page {
                 title: page.flowNotice.title
                 message: page.flowNotice.text
             }
+            Details {
+                objectName: "vaultTechnical"
+                visible: page.refusal !== null
+                LogosSelectableText {
+                    objectName: "vaultTechnicalText"
+                    Layout.fillWidth: true
+                    text: page.refusal ? page.refusal.technical : ""
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: Theme.typography.secondaryText
+                    wrapMode: TextEdit.Wrap
+                }
+            }
             ActionRow {
                 visible: page.opened || (page.flow !== null && !page.flowBusy)
                 ActionButton {
@@ -566,8 +599,19 @@ Page {
                 ActionButton {
                     objectName: "dismissVaultButton"
                     visible: page.flow !== null && !page.flowBusy && !page.opened
-                    text: qsTr("Back to the form")
-                    onClicked: page.client.dismissVault()
+                    primary: page.shortOfFunds
+                    text: page.shortOfFunds ? qsTr("Lock less") : qsTr("Back to the form")
+                    onClicked: {
+                        // What the form knew of the balance was not enough to stop this.
+                        if (page.shortOfFunds) { page.confirming = false; page.client.refresh(); page.readFee() }
+                        page.client.dismissVault()
+                    }
+                }
+                ActionButton {
+                    objectName: "addFundsButton"
+                    visible: page.shortOfFunds
+                    text: qsTr("Add LGO in the LEZ App")
+                    onClicked: page.client.openLezWallet()
                 }
             }
         }
@@ -604,6 +648,10 @@ Page {
         }
     }
 
+    // Why the vault's transaction was not sent ({ kind, cause, text, technical }), when that is what stopped it.
+    readonly property var refusal: flow !== null && flow.state === "failed" && flow.refusal ? flow.refusal : null
+    readonly property bool shortOfFunds: refusal !== null && refusal.kind === "funds"
+
     // What the flow's state means, said once.
     readonly property var flowNotice: {
         const f = flow
@@ -622,9 +670,13 @@ Page {
                      text: qsTr("%1. The Monero wallet app is where you create or restore it.").arg(err) }
         if (f.state === "cancelled")
             return { severity: LogosNotice.Info, title: qsTr("Cancelled: nothing was signed or sent"), text: qsTr("You can open the vault again.") }
-        if (f.step === "send")
-            return { severity: LogosNotice.Error, title: qsTr("Not opened"),
-                     text: qsTr("%1. If the answer was lost, the bridge may have taken it: read it again (your vault then shows on the Dashboard) before trying twice.").arg(err) }
-        return { severity: LogosNotice.Error, title: qsTr("Not opened: nothing was sent"), text: qsTr("%1.").arg(err) }
+        if (refusal !== null)
+            return { severity: LogosNotice.Error, title: qsTr("Vault not opened: %1").arg(refusal.cause), text: refusal.text }
+        if (f.unsure)
+            return { severity: LogosNotice.Warning, title: qsTr("The vault may not be open"),
+                     text: qsTr("%1. If the answer was lost, the bridge may have taken it: read it again (your vault then shows on the Dashboard) before trying twice.").arg(err.replace(/\.$/, "")) }
+        // Said whole by the module: refused before it was sent, or in its block.
+        if (f.step === "send") return { severity: LogosNotice.Error, title: qsTr("Not opened"), text: err }
+        return { severity: LogosNotice.Error, title: qsTr("Not opened: nothing was sent"), text: qsTr("%1.").arg(err.replace(/\.$/, "")) }
     }
 }

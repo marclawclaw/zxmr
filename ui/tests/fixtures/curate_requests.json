@@ -120,6 +120,16 @@
     ["Hz8XViqaHyCG81f3yPbFFY9dJb6ZSvKyj6Jh1DkDXLQC"]
   ],
   "operate_view": [
+    [{"account":"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c","amount":"2400","collateral":0,"market":6}],
+    [{"account":"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c","amount":"","collateral":0,"fee":"27000000","held":"2400000000000","market":6}],
+    [{"account":"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c","amount":"100","collateral":0,"fee":"27000000","held":"2400000000000","market":6}],
+    [{"account":"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c","amount":"5000","collateral":0,"fee":"27000000","held":"2400000000000","market":6}],
+    [{"account":"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c","amount":"2400","collateral":0,"fee":"27000000","held":"2400000000000","market":6}],
+    [{"account":"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c","amount":"0.0000000001","collateral":0,"fee":"27000000","held":"2400000000000","market":6}],
+    [{"account":"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c","amount":"5","collateral":0,"fee":"27000000","held":"2400000000000","market":6}],
+    [{"account":"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c","amount":"1","collateral":1,"fee":"27000000","held":"2400000000000","market":1}],
+    [{"account":"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c","amount":"","collateral":1,"market":1}],
+    [{"account":"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c","amount":"","collateral":1,"fee":"27000000","held":"2400000000000","market":1}],
     [{"account":"73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720"}],
     [{"account":"73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720","amount":"","collateral":0,"market":1}],
     [{"account":"2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0","amount":"","collateral":0,"market":1}],
