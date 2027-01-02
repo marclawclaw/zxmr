@@ -131,20 +131,28 @@ Card {
         const env = { stage: "auto", enabled: client.autoRelay, autoRelay: client.autoStatus, fraud: fraud !== null }
         client.call("headers_push_text", [JSON.stringify(env)], function (err, t) { card.autoText = err ? null : t })
     }
-    // Why pushing by hand is not offered now, or "".
-    readonly property string blocked: client.pushAuto && client.autoRelay && autoText && autoText.blocked ? autoText.blocked
+    // Why pushing by hand is not offered now, or "": what stops every send of the relayer's first.
+    readonly property string roleBlocked: client.roleReason("relayer")
+    readonly property string blocked: roleBlocked !== "" ? roleBlocked
+        : client.pushAuto && client.autoRelay && autoText && autoText.blocked ? autoText.blocked
         : client.pushing ? qsTr("Your node is pushing the headers: this is free again when it is done.")
         : client.autoRelay ? (autoText && autoText.blocked ? autoText.blocked : qsTr("Automatic pushing is on: your node pushes the headers itself."))
+        : finalizing ? qsTr("Your headers are being finalized. Push once that is done.")
         : !ready.ok ? ready.text
         : moneroHeight < 0 ? qsTr("Monero's tip is not read yet.")
         : missing === 0 ? qsTr("The attested tip is level with Monero: there is nothing to push.")
         : ""
-    // Why automatic pushing cannot be turned on now, or "": turning it off is always possible, and so is
-    // turning it on while a push runs (the stake was read when it began; a read that times out behind the
-    // push's transactions must not grey the switch): it takes over when the push is done.
-    readonly property string autoBlocked: client.autoRelay || client.pushing || ready.ok ? "" : ready.text
-    // What the greyed controls point at: Stakes, or Settings for a missing account.
-    readonly property string pointer: (blocked !== "" && !client.autoRelay && !client.pushing && !ready.ok && ready.action) || ""
+    // Why the account cannot pay for even one transaction of headers, or "".
+    readonly property string feeBlocked: client.roleReason("relayer", pushSpend(1, 1).map(s => s.spend))
+    // Why automatic pushing cannot be turned on now, or "": turning it off is always possible. A stake not read
+    // does not grey it while a push runs (it was read when that began; a read that times out behind the push's
+    // transactions must not grey the switch): it takes over when the push is done.
+    readonly property string autoBlocked: client.autoRelay ? ""
+        : roleBlocked !== "" ? roleBlocked
+        : !client.pushing && !ready.ok ? ready.text
+        : feeBlocked
+    // What the greyed controls point at: Stakes, when staking is what is missing.
+    readonly property string pointer: blocked !== "" && blocked === ready.text ? ready.action : ""
 
     function askText(env, then) {
         client.call("headers_push_text", [JSON.stringify(env)], function (err, t) {
@@ -351,7 +359,9 @@ Card {
                     + (card.waiting > 0 ? " " + qsTr("Those you pushed already are not sent again.") : "")
                     + (card.fraud ? " " + qsTr("You finalize them here once their challenge window has passed, for another fee.") : "")
             spend: card.pushSpend(card.count, card.batch)
-            reason: card.blocked === "" && card.count === 0 ? qsTr("Give a height above the attested tip (%1).").arg(Z.count(card.attested)) : ""
+            reason: card.blocked !== "" ? ""
+                  : card.count === 0 ? qsTr("Give a height above the attested tip (%1).").arg(Z.count(card.attested))
+                  : card.feeBlocked
             onConfirmed: card.push()
         }
     }
@@ -361,6 +371,7 @@ Card {
         objectName: "finalizeButton"
         visible: card.finalizable !== null
         client: card.client
+        role: "relayer"
         busy: card.finalizing
         text: card.finalizing ? qsTr("Finalizing…") : card.finalizable ? card.finalizable.button : ""
         confirmText: qsTr("Finalize")
@@ -386,8 +397,8 @@ Card {
         ActionButton {
             objectName: "pushCancelButton"
             text: qsTr("Cancel")
-            reason: card.client.pushing && !(card.job && card.job.cancelling) ? "" : qsTr("No push is running.")
-            showReason: false
+            reason: !card.client.pushing ? qsTr("No push is running.")
+                  : card.job && card.job.cancelling ? qsTr("Stopping after the transaction in flight…") : ""
             onClicked: card.client.pushCancel()
         }
     }
@@ -454,7 +465,7 @@ Card {
             objectName: "autoRelaySwitch"
             Layout.alignment: Qt.AlignTop
             checked: card.client.autoRelay
-            enabled: card.account !== "" && card.autoBlocked === ""
+            enabled: card.autoBlocked === ""
             onToggled: { const on = checked; checked = Qt.binding(() => card.client.autoRelay); card.setAutoRelay(on) }
         }
         ColumnLayout {
@@ -547,11 +558,11 @@ Card {
                     }
                 }
             }
-            // Only when it differs from the reason written above the button.
+            // Only when it differs from the reason written at the button.
             Reason {
                 objectName: "autoBlocked"
                 Layout.fillWidth: true
-                text: card.autoBlocked !== card.blocked ? card.autoBlocked : ""
+                text: card.autoBlocked !== card.blocked && card.autoBlocked !== pushButton.reason ? card.autoBlocked : ""
             }
         }
     }

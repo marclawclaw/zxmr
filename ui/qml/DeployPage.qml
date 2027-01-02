@@ -45,6 +45,8 @@ Page {
     readonly property bool anyDeploying: programs.some(p => p.state === "deploying")
     readonly property string folder: folderField.text.trim().replace(/\/+$/, "")
     readonly property string readyReason: status && status.ready && !status.ready.ok ? status.ready.reason : ""
+    // The attestation is started by the relayer's account, the rest is the curator's.
+    readonly property string relayerReason: status && status.relayerReady && !status.relayerReady.ok ? status.relayerReady.reason : ""
 
     title: qsTr("Deploy programs")
     subtitle: qsTr("For a test network of your own: put the zXMR programs on the network your wallet is connected to, then start them. You need the curator's account (selected on Curate) with funds to pay with, and the program files on this computer.")
@@ -128,8 +130,10 @@ Page {
     function initializeReason(name) {
         const p = byName(name)
         if (status === null) return qsTr("Reading LEZ…")
+        if (anyDeploying) return qsTr("A program is uploading: start this once it is done.")
         if (running !== "") return qsTr("Another call is running.")
-        if (readyReason !== "") return readyReason
+        const ready = name === "attestation" ? relayerReason : readyReason
+        if (ready !== "") return ready
         if (!p || p.state !== "deployed") return qsTr("Deploy it first.")
         if (p.initialized === true) return qsTr("Already started.")
         if (p.check && p.check.code === "mutable") return qsTr("Its deployer can replace it: it is refused.")
@@ -263,14 +267,18 @@ Page {
             // What Settings can hold of it: the bridge's and the attestation's ids, and the price-feed program's.
             readonly property bool hasUse: hasState || p.name === "feed"
             readonly property var check: page.checkLine(p)
-            // What deploying the file would send, read as the person is asked (zxmr_module's deploy_plan).
+            // What deploying the file would send, read as the person is asked (zxmr_module's deploy_plan), or why it
+            // cannot be: the file, or an account that holds too little for all its parts.
             property string plan: ""
+            property string problem: ""
             property int segments: 0
             function readPlan() {
                 plan = qsTr("Reading the file…")
+                problem = ""
                 segments = 0
                 page.client.call("deploy_plan", [page.pathOf(p.name)], function (err, r) {
-                    row.plan = err ? err : r.text
+                    row.plan = err ? "" : r.text
+                    row.problem = err || r.reason || ""
                     row.segments = err ? 0 : Z.num(r.segments)
                 })
             }
@@ -343,7 +351,10 @@ Page {
                     confirmText: qsTr("Deploy")
                     primary: p.state !== "deployed"
                     reason: page.deployReason(p)
-                    detail: qsTr("Your node puts this program on LEZ for good, signed by %1, which pays for it.").arg(page.client.nameOf(page.client.curatorAccount))
+                    // Confirm waits for a file that can be sent; Cancel and a new Deploy read it again.
+                    busy: asking && (row.segments === 0 || row.problem !== "")
+                    detail: row.problem !== "" ? row.problem
+                          : qsTr("Your node puts this program on LEZ for good, signed by %1, which pays for it.").arg(page.client.nameOf(page.client.curatorAccount))
                             + " " + row.plan
                     client: page.client
                     spend: row.segments > 0 ? [{ spend: "deploy_segment", count: row.segments }] : []

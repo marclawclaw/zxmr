@@ -54,16 +54,18 @@ Page {
 
     // Why each action cannot be done now, or "".
     readonly property var reasons: S.stakeReason(client.readiness, page.stake)
+    readonly property string roleBlocked: client.roleReason("relayer")
     readonly property string stakeBlocked: reasons.stake
     readonly property string unstakeBlocked: reasons.unstake !== "" ? reasons.unstake
         : client.autoRelay ? qsTr("Automatic pushing is on: turn it off on Headers first, or your node keeps pushing headers against a stake that is leaving.")
-        : ""
-    readonly property string withdrawBlocked: reasons.withdraw
-    // What each button waits for, a transaction in flight first; said once when all three wait for the same.
+        : client.roleReason("relayer", ["unstake"])
+    readonly property string withdrawBlocked: reasons.withdraw || client.roleReason("relayer", ["withdraw"])
+    // What each button waits for, a transaction in flight first, then what stops every send of the relayer's; said
+    // once when all three wait for the same.
     readonly property string waitingText: qsTr("Waiting for the last transaction.")
-    readonly property string stakeWhy: busy ? waitingText : stakeBlocked
-    readonly property string unstakeWhy: busy ? waitingText : unstakeBlocked
-    readonly property string withdrawWhy: busy ? waitingText : withdrawBlocked
+    readonly property string stakeWhy: busy ? waitingText : roleBlocked || stakeBlocked
+    readonly property string unstakeWhy: busy ? waitingText : roleBlocked || unstakeBlocked
+    readonly property string withdrawWhy: busy ? waitingText : roleBlocked || withdrawBlocked
     readonly property string sharedWhy: stakeWhy !== "" && stakeWhy === unstakeWhy && unstakeWhy === withdrawWhy ? stakeWhy : ""
 
     function doStake() {
@@ -320,8 +322,8 @@ Page {
         Field {
             objectName: "bondCoverField"
             label: qsTr("You can start")
-            readonly property var n: S.bondsCovered(page.client.accountBalance, page.fraud)
-            value: n === null ? qsTr("not read") : n === 0 ? qsTr("no challenge: the balance is below one bond")
+            readonly property var n: S.bondsCovered(page.client.readiness)
+            value: n === null ? qsTr("not read") : n === 0 ? qsTr("no challenge: the balance does not cover one bond and its fee")
                  : n === 1 ? qsTr("1 challenge at a time") : qsTr("%1 challenges at a time").arg(n)
             valueColor: n === 0 ? Theme.palette.error : Theme.palette.text
         }

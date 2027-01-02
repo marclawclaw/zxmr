@@ -649,25 +649,25 @@ Page {
                                         visible: rowItem ? rowItem.answerKey !== "" : false
                                         primary: true
                                         showReason: false
-                                        reason: page.client.answers.blocked
+                                        reason: page.client.respondBlocked
                                         text: rowItem ? rowItem.answerButton : ""
                                         onClicked: respond.ask(rowItem.answerKey)
                                     }
                                 }
-                                // Under the status, in plain words: when to respond and what it costs, else why it is
-                                // false or could not be read.
+                                // Under the status, in plain words: why Respond is greyed out, when to respond and what it
+                                // costs, else why it is false or could not be read.
                                 Tone {
                                     objectName: rowItem && rowItem.answerKey !== "" ? "respondLine" : (rowItem && rowItem.detail !== "" ? "detailLine" : "")
                                     Layout.fillWidth: true
                                     visible: rowItem ? (rowItem.answerKey !== "" || rowItem.detail !== "") : false
-                                    text: rowItem ? (rowItem.answerKey !== "" ? rowItem.answerLine : rowItem.detail) : ""
+                                    text: rowItem ? (rowItem.answerKey !== "" ? page.client.respondBlocked || rowItem.answerLine : rowItem.detail) : ""
                                     tone: rowItem ? (rowItem.answerKey !== "" ? rowItem.answerTone : "info") : "info"
                                     font.pixelSize: Theme.typography.secondaryText
                                     elide: Text.ElideRight
                                     HoverHandler { id: respondHover }
                                     HoverTip {
                                         hovered: respondHover.hovered && rowItem && (rowItem.answerKey !== "" || rowItem.detail !== "")
-                                        text: rowItem ? (rowItem.answerKey !== "" ? rowItem.answerLine : [rowItem.detail, rowItem.note].filter(t => t !== "").join("\n")) : ""
+                                        text: rowItem ? (rowItem.answerKey !== "" ? [page.client.respondBlocked, rowItem.answerLine].filter(t => t !== "").join("\n") : [rowItem.detail, rowItem.note].filter(t => t !== "").join("\n")) : ""
                                     }
                                 }
                             }
@@ -758,7 +758,7 @@ Page {
                                 objectName: heightCard.model.answerKey !== "" ? "respondButtonCard" : ""
                                 visible: heightCard.model.answerKey !== ""
                                 primary: true
-                                reason: page.client.answers.blocked
+                                reason: page.client.respondBlocked
                                 text: heightCard.model.answerButton
                                 onClicked: respond.ask(heightCard.model.answerKey)
                             }

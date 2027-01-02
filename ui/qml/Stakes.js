@@ -80,9 +80,16 @@ function statusText(status) {
 //   fraud        the attestation's FraudProof params, or null (Unchecked)
 //   standing     stakeState() of the account's stake, or null (not read)
 //   balance      the account's native balance (units), or null (not read)
+//   fees         the fee of each send, `{ "<spend>": { keep, amount } }` (zxmr_module's able_roles), or null (not read)
 //   autoRelay    whether the node pushes on its own
 // Each readiness is `{ ok, text, action }`: `action` is what to do about a
 // "no": "stakes" (the Stakes page) or "" (none; with no account, the page's account bar selects it).
+
+// The fee that comes out of the same balance as the stake or the bond: what to keep for it (units), and its words.
+function feeOf(ctx, spend) {
+    var f = ctx.fees && ctx.fees[spend]
+    return f ? { keep: amount(f.keep), text: " and about " + f.amount + " in fees" } : { keep: 0, text: "" }
+}
 
 function pushReadiness(ctx) {
     if (!ctx.account)
@@ -98,9 +105,9 @@ function pushReadiness(ctx) {
         return { ok: false, action: "stakes", text: "Your stake is leaving: withdraw it, then stake " + need + " again to push headers." }
     if (st.state === "slashed")
         return { ok: false, action: "stakes", text: "Your stake was lost, so this account can no longer push headers." }
-    var bal = amount(ctx.balance)
-    if (bal !== null && bal < amount(ctx.fraud.stake))
-        return { ok: false, action: "stakes", text: "Stake " + need + " to push headers; your account holds " + lgo(ctx.balance) + ", so fund it first." }
+    var bal = amount(ctx.balance), fee = feeOf(ctx, "stake")
+    if (bal !== null && bal < amount(ctx.fraud.stake) + fee.keep)
+        return { ok: false, action: "stakes", text: "Stake " + need + " to push headers; your account holds " + lgo(ctx.balance) + (fee.text && ", short of that" + fee.text) + ", so fund it first." }
     return { ok: false, action: "stakes", text: "Stake " + need + " to push headers." }
 }
 
@@ -110,19 +117,19 @@ function challengeReadiness(ctx) {
     if (!ctx.fraud)
         return { ok: false, action: "", text: "This test attestation does not check proof of work, so there is nothing to challenge." }
     var bond = lgo(ctx.fraud.challenger_bond)
-    var bal = amount(ctx.balance)
+    var bal = amount(ctx.balance), fee = feeOf(ctx, "challenge")
     if (bal === null)
         return { ok: false, action: "", text: "Your account's balance is not read yet." }
-    if (bal < amount(ctx.fraud.challenger_bond))
-        return { ok: false, action: "stakes", text: "Hold " + bond + " to challenge: that is the bond each challenge posts, and your account holds " + lgo(ctx.balance) + "." }
+    if (bal < amount(ctx.fraud.challenger_bond) + fee.keep)
+        return { ok: false, action: "stakes", text: "Hold " + bond + fee.text + " to challenge: that is the bond each challenge posts, and your account holds " + lgo(ctx.balance) + "." }
     return { ok: true, action: "", text: "Ready to challenge: your account holds " + lgo(ctx.balance) + ", enough for a bond of " + bond + " each." }
 }
 
-// How many challenges the balance can post bonds for, or null if unread.
-function bondsCovered(balance, params) {
-    var bal = amount(balance), bond = params ? amount(params.challenger_bond) : null
+// How many challenges the balance can post bonds (and pay fees) for, or null if unread.
+function bondsCovered(ctx) {
+    var bal = amount(ctx.balance), bond = ctx.fraud ? amount(ctx.fraud.challenger_bond) : null
     if (bal === null || !bond) return null
-    return Math.floor(bal / bond)
+    return Math.floor(bal / (bond + feeOf(ctx, "challenge").keep))
 }
 
 // The bonds the account has posted in open disputes it started, and how
@@ -174,8 +181,9 @@ function stakeReason(ctx, st) {
     } else {
         r.unstake = "Nothing is staked to unstake or withdraw."
         r.withdraw = r.unstake
-        if (bal !== null && bal < amount(ctx.fraud.stake))
-            r.stake = "Your account holds " + lgo(ctx.balance) + ", short of the " + lgo(ctx.fraud.stake) + " stake: fund it first."
+        var fee = feeOf(ctx, "stake")
+        if (bal !== null && bal < amount(ctx.fraud.stake) + fee.keep)
+            r.stake = "Your account holds " + lgo(ctx.balance) + ", short of the " + lgo(ctx.fraud.stake) + " stake" + fee.text + ": fund it first."
     }
     return r
 }

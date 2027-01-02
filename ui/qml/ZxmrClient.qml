@@ -80,6 +80,8 @@ QtObject {
     // (answers.rs) makes it from `answersEnv`; the pages draw it.
     property var answers: ({ mode: "", items: [], byKey: ({}), attention: null, blocked: "", toggle: ({}), texts: ({}) })
     property bool responding: false
+    // Why no Respond button can send now, or "".
+    readonly property string respondBlocked: roleReason("relayer") || answers.blocked
     readonly property var answersEnv: ({
         autoDefend: attestationConfig.autoDefend === undefined ? null : attestationConfig.autoDefend,
         awaiting: awaiting, readAt: awaitingAt,
@@ -235,7 +237,7 @@ QtObject {
              : role === "relayer" ? qsTr("relayer") : qsTr("depositor")
     }
     // What would refuse each role's sends, by role (zxmr_module's `able_roles`, able.rs): the wallet cannot sign as
-    // the account, or it holds too little for a fee. Empty until read, which stops nothing.
+    // the account, or it holds too little for a fee; and what each fee is. Empty until read, which stops nothing.
     property var able: ({})
     function readAble() {
         if (setup === "wallet_closed") return
@@ -1220,7 +1222,7 @@ QtObject {
     readonly property var stakeState: S.stakeState(standing, fraudParams, now, attestationMs)
     readonly property var readiness: ({
         account: attestationConfig.account || "", fraud: fraudParams, standing: stakeState,
-        balance: accountBalance, autoRelay: autoRelay
+        balance: accountBalance, autoRelay: autoRelay, fees: able.relayer ? able.relayer.fees : null
     })
     readonly property var pushReady: S.pushReadiness(readiness)
     readonly property var challengeReady: S.challengeReadiness(readiness)

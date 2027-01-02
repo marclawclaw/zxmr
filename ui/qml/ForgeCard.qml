@@ -48,6 +48,8 @@ Card {
         objectName: "forgeRow"
         ConfirmButton {
             objectName: "forgeButton"
+            client: card.client
+            role: "relayer"
             text: card.client.forging ? qsTr("Pushing a false header…") : qsTr("Push a false header")
             confirmText: card.status && card.status.confirm ? card.status.confirm.button : qsTr("Push the false header")
             detail: card.status && card.status.confirm ? card.status.confirm.title + "\n\n" + card.status.confirm.lines.join("\n\n") : ""

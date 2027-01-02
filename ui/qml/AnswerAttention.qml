@@ -31,7 +31,7 @@ Card {
     Reason {
         objectName: root.prefix + "AttentionBlocked"
         Layout.fillWidth: true
-        text: root.client.answers.blocked !== "" ? qsTr("Respond is greyed out: %1").arg(root.client.answers.blocked) : ""
+        text: root.client.respondBlocked !== "" ? qsTr("Respond is greyed out: %1").arg(root.client.respondBlocked) : ""
     }
     LogosLink {
         objectName: root.prefix + "AttentionLink"
