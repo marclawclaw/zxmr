@@ -15,7 +15,10 @@ pub fn view(account: &str, signs: bool, held: Option<u128>, fees: Option<&FeeSta
     let mut short = Map::new();
     if let (Some(held), Some(fees)) = (held, fees) {
         for &spend in Spend::ALL {
-            let fee = estimate(spend, 1, fees);
+            // A market's token is made first, in a transaction of its own: the account has to hold both fees, or the
+            // token is paid for and the market does not open.
+            let token = if spend == Spend::OpenMarket { estimate(Spend::CreateToken, 1, fees) } else { 0 };
+            let fee = estimate(spend, 1, fees) + token;
             if held < kept_for(fee) {
                 let name = serde_json::to_value(spend).expect("a spend is a name");
                 short.insert(name.as_str().expect("a spend is a name").to_owned(), needs(held, fee).into());
@@ -58,6 +61,15 @@ mod tests {
             "Your account has 0.01 LGO; this costs about 0.027 LGO in fees. Fund it first."
         );
         assert_eq!(short(Some(1_000_000_000_000), Some(&fees)), json!({}));
+    }
+
+    #[test]
+    fn opening_a_market_has_to_pay_for_its_token_too() {
+        let fees = FeeState { exec: 8, stor: 8 };
+        let open = estimate(Spend::OpenMarket, 1, &fees);
+        let both = open + estimate(Spend::CreateToken, 1, &fees);
+        assert!(short(Some(kept_for(both) - 1), Some(&fees))["open_market"].is_string());
+        assert_eq!(short(Some(kept_for(both)), Some(&fees)).get("open_market"), None);
     }
 
     #[test]

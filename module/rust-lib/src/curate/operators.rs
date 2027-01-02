@@ -24,9 +24,8 @@
 //! A proposal is executable from `executable_at`, whenever after that: it does not expire, and stays until it
 //! is executed or cancelled (`changes::pending`): before it, "proposed"; from it, "ready".
 //!
-//! Every sentence is for the page to show as it is; the page decides nothing. Each row lists only the actions
-//! its operator can take now; what is not yet possible (an approval on the timelock) is said as the row's
-//! status, with its time, and has no button.
+//! Every sentence is for the page to show as it is; the page decides nothing. Each row lists the actions of the
+//! stage its operator is at; one that cannot be done yet is greyed out with its `reason`, and the time.
 
 use std::collections::BTreeSet;
 
@@ -252,8 +251,9 @@ pub fn build(records: &Records, market: &Market, env: &Env) -> Value {
 ///   "vault": 27 | null, "summary": "Vault 27 · 10,000 USDL collateral · Limit 150 XMR",
 ///   "change": 26 | null,                         // the approval on the timelock
 ///   "help": "…", "facts": [{ "label", "value", "copy"?: full }],
-///   // only what it can do now, each one button with nothing to type; at most one is primary:
-///   "actions": [{ "key", "label", "primary", "title", "intro", "action": curate_plan's, "args": {…} }] }
+///   // each one button with nothing to type; `reason` is why it cannot be done now ("" when it can); at most
+///   // one is primary, of those that can:
+///   "actions": [{ "key", "label", "primary", "reason", "title", "intro", "action": curate_plan's, "args": {…} }] }
 /// ```
 fn row(
     records: &Records,
@@ -410,11 +410,11 @@ fn row(
         Kind::Closed => "The operator closed its vault and took its collateral back. It may register another; that vault then waits here for your approval.".to_owned(),
     };
 
-    // ── Its actions: only those it can take now ──
+    // ── Its actions, each with why it cannot be done now ──
     let mut actions: Vec<Value> = vec![];
-    let act = |key: &str, label: &str, title: String, intro: String, action: &str, args: Value| {
-        json!({ "key": key, "label": label, "primary": false, "title": title, "intro": intro,
-                "action": action, "args": args })
+    let act = |key: &str, label: &str, reason: &str, title: String, intro: String, args: Value| {
+        json!({ "key": key, "label": label, "primary": false, "reason": reason, "title": title, "intro": intro,
+                "action": key, "args": args })
     };
     let operator_arg = json!({ "operator": op });
 
@@ -425,31 +425,29 @@ fn row(
         actions.push(act(
             "approve",
             "Approve",
+            &changes::full_reason(market),
             format!("Approve {name}"),
             format!("The approval waits out the market's timelock ({timelock}); then you press Execute, and the vault takes deposits up to the limit.{covers}"),
-            "approve",
             operator_arg.clone(),
         ));
     }
     // Its proposal on the timelock: execute it once it can be, or cancel it.
     let (execute_label, cancel_label, what) = ("Execute the approval", "Cancel the proposal", "approval");
     if let Some(p) = live {
-        if p.state == State::Due {
-            actions.push(act(
-                "execute",
-                execute_label,
-                format!("Execute the {what} of {name}"),
-                "Anyone may execute it, whenever you like: it does not expire.".to_owned(),
-                "execute",
-                json!({ "id": p.id }),
-            ));
-        }
+        actions.push(act(
+            "execute",
+            execute_label,
+            &super::view::execute_reason(market, p, env),
+            format!("Execute the {what} of {name}"),
+            "Anyone may execute it, whenever you like: it does not expire.".to_owned(),
+            json!({ "id": p.id }),
+        ));
         actions.push(act(
             "cancel",
             cancel_label,
+            "",
             format!("Cancel the {what} of {name}"),
             "It is dropped and never takes effect. You may propose it again.".to_owned(),
-            "cancel",
             json!({ "id": p.id }),
         ));
     }
@@ -458,26 +456,18 @@ fn row(
         actions.push(act(
             "remove",
             "Remove",
+            "",
             format!("Remove {name}"),
             "Removing applies at once: its approval goes and its vault winds down. It never takes XMR from the operator's reserve.".to_owned(),
-            "remove",
             operator_arg.clone(),
         ));
     }
-    // The vault's duties, those the rules allow now: anyone may do them, and your node does when they are due.
-    if let (Some(v), Some(i)) = (active, &info) {
+    // The vault's duties, while it owes something: anyone may do them, and your node does when they are due.
+    if let (Some(v), Some(i)) = (active.filter(|v| v.liable() > 0), &info) {
         let a = &i.actions;
         let mut duty = |key: &str, label: &str, reason: &str, what: &str| {
-            if reason.is_empty() {
-                actions.push(act(
-                    key,
-                    label,
-                    format!("{what} {name}, vault {}", v.id),
-                    String::new(),
-                    key,
-                    json!({ "vault": v.id }),
-                ));
-            }
+            let title = format!("{what} {name}, vault {}", v.id);
+            actions.push(act(key, label, reason, title, String::new(), json!({ "vault": v.id })));
         };
         duty("flag", "Flag", &a.flag, "Flag");
         duty("liquidate", "Liquidate", &a.liquidate, "Liquidate");
@@ -486,10 +476,10 @@ fn row(
             duty("settle_exit", "Settle", &a.settle_exit, "Settle");
         }
     }
-    // One primary action, the same everywhere: the first of these the row has.
+    // One primary action, the same everywhere: the first of these that can be done now.
     if let Some(a) = ["approve", "execute", "flag", "liquidate", "liquidate_exited", "settle_exit"]
         .into_iter()
-        .find_map(|k| actions.iter().position(|a| a["key"] == k))
+        .find_map(|k| actions.iter().position(|a| a["key"] == k && a["reason"] == ""))
     {
         actions[a]["primary"] = json!(true);
     }
@@ -587,6 +577,12 @@ mod tests {
 
     fn keys(row: &Value) -> Vec<&str> {
         row["actions"].as_array().unwrap().iter().map(|a| a["key"].as_str().unwrap()).collect()
+    }
+
+    /// The actions that can be done now.
+    fn can(row: &Value) -> Vec<&str> {
+        let actions = row["actions"].as_array().unwrap().iter();
+        actions.filter(|a| a["reason"] == "").map(|a| a["key"].as_str().unwrap()).collect()
     }
 
     fn primaries(row: &Value) -> Vec<&str> {
@@ -717,11 +713,15 @@ mod tests {
     }
 
     #[test]
-    fn a_proposed_approval_shows_when_and_offers_only_cancel() {
+    fn a_proposed_approval_shows_when_and_only_its_cancelling_is_possible() {
         let l = list_of(&fixture());
         let quarry = row_of(&l, QUARRY);
-        // Executing is not possible yet: the row says when, with no button for it.
-        assert_eq!(keys(quarry), ["cancel"]);
+        // Executing is not possible yet: greyed out, with when.
+        assert_eq!((keys(quarry), can(quarry)), (vec!["execute", "cancel"], vec!["cancel"]));
+        assert_eq!(
+            action(quarry, "execute")["reason"],
+            "Not due yet: it can be executed in 2 days (2026-12-14 10:00 UTC)."
+        );
         assert!(primaries(quarry).is_empty());
         assert_eq!(action(quarry, "cancel")["action"], "cancel");
         assert_eq!(action(quarry, "cancel")["args"], json!({ "id": 23 }));
@@ -751,16 +751,16 @@ mod tests {
         };
         let status = |l: &Value| row_of(l, DUNE)["status"].as_str().unwrap().to_owned();
         let executable = 1_800_000_000_000u64;
-        // One millisecond before: proposed; it cannot be executed, and no button says so.
+        // One millisecond before: proposed; it cannot be executed.
         let l = at(executable, executable - 1);
         assert_eq!(status(&l), "proposed");
-        assert_eq!(keys(row_of(&l, DUNE)), ["cancel"]);
+        assert_eq!(can(row_of(&l, DUNE)), ["cancel"]);
         assert!(row_of(&l, DUNE)["statusText"].as_str().unwrap().contains("executable in 1 s"));
         // At it, and a moment after: ready.
         for now in [executable, executable + 1] {
             let l = at(executable, now);
             assert_eq!(status(&l), "ready", "{now}");
-            assert_eq!(keys(row_of(&l, DUNE)), ["execute", "cancel"]);
+            assert_eq!(can(row_of(&l, DUNE)), ["execute", "cancel"]);
         }
         // A timelock after it, and a thousand: still ready, with the same buttons. Nothing expires.
         for later in [timelock, timelock + 1, 1000 * timelock] {
@@ -769,7 +769,7 @@ mod tests {
             assert_eq!(status(&l), "ready", "{later}");
             assert_eq!(dune["change"], 26);
             assert_eq!(dune["statusText"], "Ready to execute · executable now");
-            assert_eq!(keys(dune), ["execute", "cancel"]);
+            assert_eq!(can(dune), ["execute", "cancel"]);
         }
     }
 
@@ -786,13 +786,15 @@ mod tests {
     }
 
     #[test]
-    fn an_approved_operator_is_removed_and_a_duty_shows_only_when_due() {
+    fn an_approved_operator_is_removed_and_a_duty_says_why_it_is_not_due() {
         let l = list_of(&fixture());
         let north = row_of(&l, NORTH);
         assert_eq!(north["status"], "approved");
         assert_eq!(north["summary"], "Vault 4 · 120,400 USDL collateral · Limit 484.1174 XMR · Owes 412.2 XMR");
-        // Nothing is wrong with it: no duty is listed (none is possible), and none is primary.
-        assert_eq!(keys(north), ["remove"]);
+        // Nothing is wrong with it: its duties say why, and none is primary.
+        assert_eq!((keys(north), can(north)), (vec!["remove", "flag", "liquidate"], vec!["remove"]));
+        assert!(action(north, "flag")["reason"].as_str().unwrap().starts_with("Not under-collateralised"));
+        assert!(action(north, "liquidate")["reason"].as_str().unwrap().starts_with("Not flagged yet: flag it first."));
         assert!(primaries(north).is_empty());
         assert_eq!(action(north, "remove")["action"], "remove");
         // There is no action to change a limit: it is shown, as text.
@@ -810,7 +812,7 @@ mod tests {
         let north = row_of(&l, NORTH);
         assert_eq!(north["tone"], "bad");
         assert!(north["statusText"].as_str().unwrap().starts_with("Approved · Flag under-collateralised · due now"));
-        assert_eq!(keys(north), ["remove", "flag"]);
+        assert_eq!(can(north), ["remove", "flag"]);
         assert_eq!(primaries(north), ["flag"]);
     }
 
@@ -828,18 +830,22 @@ mod tests {
             .as_str()
             .unwrap()
             .starts_with("Approved · another approval is proposed, it changes nothing: executable in 7 min"));
-        // Not executable yet: only its cancelling is offered.
-        assert_eq!(keys(north), ["cancel", "remove"]);
+        // Not executable yet: only its cancelling is possible.
+        assert_eq!(can(north), ["cancel", "remove"]);
         assert_eq!(action(north, "cancel")["label"], "Cancel the proposal");
     }
 
     #[test]
-    fn a_leaving_operator_winds_down_and_only_what_is_possible_is_offered() {
+    fn a_leaving_operator_winds_down_and_what_is_not_yet_possible_says_when() {
         let l = list_of(&fixture());
         let mesa = row_of(&l, MESA);
         assert_eq!(mesa["status"], "leaving");
         assert!(mesa["statusText"].as_str().unwrap().starts_with("Leaving: 9 days"), "{}", mesa["statusText"]);
-        assert_eq!(keys(mesa), ["remove"]);
+        assert_eq!(keys(mesa), ["remove", "flag", "liquidate", "liquidate_exited", "settle_exit"]);
+        assert_eq!(can(mesa), ["remove"]);
+        let why = |key: &str| action(mesa, key)["reason"].as_str().unwrap();
+        assert!(why("liquidate_exited").starts_with("Its exit deadline has not passed: it opens in 9 days"));
+        assert_eq!(why("settle_exit"), "The operator has not announced the settlement yet.");
     }
 
     #[test]
@@ -856,7 +862,19 @@ mod tests {
         let mesa = row_of(&l, MESA);
         assert_eq!(mesa["status"], "removed");
         assert!(mesa["statusText"].as_str().unwrap().starts_with("Removed: 9 days"));
-        assert!(keys(mesa).is_empty());
+        assert!(can(mesa).is_empty() && !keys(mesa).contains(&"remove"));
+    }
+
+    #[test]
+    fn a_waiting_operator_is_not_approved_while_the_timelock_holds_the_most_changes() {
+        let mut f = fixture();
+        let pending = f["calls"]["records"]["market"][0]["pending"].as_object_mut().unwrap();
+        let change = json!({ "change": { "Unstake": { "amount": "5" } }, "executable_at": NOW });
+        pending.extend((100..111).map(|id| (id.to_string(), change.clone())));
+        assert_eq!(
+            action(row_of(&list_of(&f), REED), "approve")["reason"],
+            "16 changes are waiting on the timelock, the most a market may have. Execute or cancel one first."
+        );
     }
 
     #[test]
@@ -890,10 +908,7 @@ mod tests {
         let l = list_of(&f);
         for r in l["groups"].as_array().unwrap().iter().flat_map(|g| g["rows"].as_array().unwrap()) {
             assert!(primaries(r).len() <= 1, "{r}");
-            assert!(
-                r["actions"].as_array().unwrap().iter().all(|a| a.get("reason").is_none()),
-                "no greyed action in a row"
-            );
+            assert!(primaries(r).iter().all(|key| can(r).contains(key)), "a greyed action is not primary: {r}");
         }
         assert_eq!(primaries(row_of(&l, DUNE)), ["approve"]);
         assert_eq!(primaries(row_of(&l, REED)), ["approve"]);

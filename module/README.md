@@ -281,7 +281,7 @@ their strings on the configured network. `u64`s stay numbers.
   whether the amount typed may be registered. Operators register first and the
   curator approves after: the curator's `curate_view` lists the operators by status
   (`operatorList`, `src/curate/operators.rs`: waiting, approval proposed, ready
-  to execute, approved, ended), each with only the actions possible now. Nothing
+  to execute, approved, ended), each with its actions and why one cannot be done yet. Nothing
   executes an approval by itself: the curator presses Execute.
 * Finalizing by hand (`src/finalize.rs`; Relay · Headers). Automatic pushing finalizes the relayer's
   headers once their challenge window has run; a relayer who pushes by hand calls `finalize_headers()`,
