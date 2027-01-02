@@ -1127,8 +1127,12 @@ mod tests {
         use zxmr_core::Instruction::*;
         let address = zxmr_core::monero::sim::SimWallet::random(&mut rand::rngs::OsRng).address();
         assert_eq!(not_privately(&RequestRedemption { vault: 1, amount: 1, address }), None);
-        assert!(not_privately(&RedeemLiquidated { vault: 1, amount: 1 }).unwrap().contains("Send the zXMR to a public account"));
-        assert!(not_privately(&CancelDeposit { deposit: 1 }).unwrap().starts_with("zXMR can't deposit from a private account yet"));
+        assert!(not_privately(&RedeemLiquidated { vault: 1, amount: 1 })
+            .unwrap()
+            .contains("Send the zXMR to a public account"));
+        assert!(not_privately(&CancelDeposit { deposit: 1 })
+            .unwrap()
+            .starts_with("zXMR can't deposit from a private account yet"));
         // A redemption nobody paid is claimed by another of the person's accounts, for the redeemer.
         let claim = ClaimRedemptionDefault { redemption: 1 };
         assert!(not_privately(&claim).unwrap().contains("Any public account may"));
