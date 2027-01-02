@@ -89,6 +89,10 @@ class ZxmrUi
     // Opening the LEZ App, where the person unlocks the wallet (zXMR never does, and never
     // sees its password): { state: "asking" | "ok" | "failed", error }.
     PROP(QString openLezJson="" READONLY)
+    // Showing a market's zXMR in the LEZ App (showInLezApp; src/token_logic.h): { definition (the token's),
+    // state: "asking" | "listed" | "cancelled" | "failed" | "no_app", text (the whole sentence to show) }.
+    // `no_app`: nothing provides the intent. "" until asked.
+    PROP(QString lezTokenJson="" READONLY)
     // Whether the LEZ wallet is unlocked, read every few seconds while watchLezWallet(true).
     PROP(bool lezWalletOpen=false READONLY)
     // What the top of each role's page asks next (src/setup_logic.h), by role: { "<role>": { step, hot,
@@ -137,6 +141,9 @@ class ZxmrUi
 
     // Ask Basecamp to bring the LEZ App forward (the shell's basecamp.apps.launch intent).
     SLOT(void openLezWallet())
+    // lez.tokens.watch: ask the LEZ App to show a market's zXMR among the accounts' tokens (lezTokenJson).
+    // `tokenJson`: { symbol, definition, tokenProgram, ataProgram }, ids as 64 hex digits; `network`: as selectAccount's.
+    SLOT(void showInLezApp(QString tokenJson, QString network))
     // Read whether the LEZ wallet is unlocked every few seconds (lezWalletOpen) while `on`.
     SLOT(void watchLezWallet(bool on))
     // The facts the page of `role` read (src/setup_logic.h): answered in setupJson[role].

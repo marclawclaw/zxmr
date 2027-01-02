@@ -9,6 +9,7 @@
 #include "select_logic.h"
 #include "setup_logic.h"
 #include "time_logic.h"
+#include "token_logic.h"
 #include "vault_logic.h"
 
 #include <memory>
@@ -737,7 +738,7 @@ void ZxmrUiBackend::chooseReserve(QString network)
 
 void ZxmrUiBackend::selectAccount(QString role, QString moneroNetwork)
 {
-    dropSelectIntent();
+    dropIntent(zxmrselect::intent());
     m_asideHeld = false;
     m_selectRole = role;
     m_selectOffered = QJsonArray();
@@ -971,11 +972,10 @@ void ZxmrUiBackend::pickAccount(QString ref)
     publishSelect(zxmrselect::picked(m_selectRole, m_selectNetwork, m_selectOffered, ref, m_selectVia, m_selectNote));
 }
 
-// The wallet is no longer asked: its chooser, open or still waiting for lez_core, goes with the request.
-void ZxmrUiBackend::dropSelectIntent()
+void ZxmrUiBackend::dropIntent(const QString &intent)
 {
     for (auto it = m_asks.begin(); it != m_asks.end();) {
-        if (it->second.intent != zxmrselect::intent()) {
+        if (it->second.intent != intent) {
             ++it;
             continue;
         }
@@ -986,7 +986,8 @@ void ZxmrUiBackend::dropSelectIntent()
 
 void ZxmrUiBackend::cancelAccountSelect()
 {
-    dropSelectIntent();
+    // The wallet is no longer asked: its chooser, open or still waiting for lez_core, goes with the request.
+    dropIntent(zxmrselect::intent());
     ++m_selectSeq;
     m_selectOffered = QJsonArray();
     m_selectRetry = nullptr;
@@ -1588,6 +1589,32 @@ void ZxmrUiBackend::openLezWallet()
     ask(zxmropen::intent(), zxmropen::params(), [this](bool ok, const QJsonObject &, const QString &error) {
         setOpenLezJson(compact(zxmropen::answered(ok, error)));
     });
+}
+
+// ── Showing a market's zXMR in the LEZ App ───────────────────────────────
+
+void ZxmrUiBackend::showInLezApp(QString tokenJson, QString moneroNetwork)
+{
+    // A newer request takes an unanswered one's place, as in the LEZ App.
+    dropIntent(zxmrtoken::intent());
+    const quint64 seq = ++m_tokenSeq;
+    zxmrtoken::Token token;
+    QString why = zxmrtoken::readToken(tokenJson, &token);
+    if (why.isEmpty() && !isContextReady()) why = QStringLiteral("zXMR is not ready yet: try again in a moment.");
+    if (!why.isEmpty()) {
+        setLezTokenJson(compact(zxmrtoken::failed(token, why)));
+        return;
+    }
+    setLezTokenJson(compact(zxmrtoken::asking(token)));
+    modules().lez_core.get_sequencer_addrAsyncResult(
+        [this, seq, token, moneroNetwork](logos::AsyncResult<QString> reply) {
+            if (seq != m_tokenSeq) return;
+            const QString network = zxmrselect::lezNetwork(reply.ok() ? reply.value : QString(), moneroNetwork);
+            ask(zxmrtoken::intent(), zxmrtoken::params(token, network), [this, seq, token, network](bool ok, const QJsonObject &data, const QString &error) {
+                if (seq == m_tokenSeq) setLezTokenJson(compact(zxmrtoken::answered(token, network, ok, data, error)));
+            });
+        },
+        Timeout(kLezProbeMs));
 }
 
 void ZxmrUiBackend::watchLezWallet(bool on)

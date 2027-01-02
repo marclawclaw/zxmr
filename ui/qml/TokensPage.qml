@@ -6,20 +6,22 @@ import Logos.Controls
 
 import "Zxmr.js" as Z
 
-// Use · zXMR Balances: balances, and each market's token as another wallet adds it.
+// Use · zXMR Balances: balances, and each market's token, to show it in the LEZ App or another wallet.
 Page {
     id: page
 
     required property ZxmrClient client
 
     title: qsTr("zXMR Balances")
-    subtitle: qsTr("Each market's zXMR is its own LEZ token. To see it in another wallet, add it by its token id, under Technical details: names can be copied, ids can't.")
+    subtitle: qsTr("Each market's zXMR is its own LEZ token. Show it in the LEZ App from here. Another wallet needs its token id, under Technical details: names can be copied, ids can't.")
 
     property int picked: 0
     readonly property var markets: client.markets
     readonly property var market: markets.length > 0 ? markets[Math.min(picked, markets.length - 1)] : null
     readonly property var token: market ? client.tokenOfMarket(market.id) : null
     readonly property string unknown: qsTr("could not be read")
+    // What came of asking the LEZ App to show this market's token; null when it was not asked about this one.
+    readonly property var inLezApp: token && client.lezToken && client.lezToken.definition === (token.definition || "") ? client.lezToken : null
     // An id of the token's record as its address (zxmr_module made it: `definitionAddress` beside `definition`), whole or short.
     function addressOf(field) { return token && token[field + "Address"] ? token[field + "Address"] : null }
     function shortOf(field) { const a = addressOf(field); return a ? a.short : "" }
@@ -89,6 +91,25 @@ Page {
             Field { label: qsTr("Symbol"); value: page.market ? page.client.symbolOf(page.market.id) : "" }
             Field { label: qsTr("Decimals"); value: qsTr("12, as XMR") }
             Field { label: qsTr("Supply"); value: page.market ? Z.xmr(page.token && page.token.supply !== null && page.token.supply !== undefined ? page.token.supply : page.market.supply, 12) + " " + page.client.symbolOf(page.market.id) : "" }
+
+            ActionRow {
+                ActionButton {
+                    objectName: "showInLezApp"
+                    text: qsTr("Show in LEZ App")
+                    reason: !page.token ? qsTr("This token has not been read from LEZ yet.")
+                          : (page.token.supply ?? null) === null ? qsTr("This token does not exist on LEZ yet.") : ""
+                    onClicked: page.client.showInLezApp(page.market.id)
+                }
+            }
+            LogosText {
+                objectName: "inLezApp"
+                Layout.fillWidth: true
+                visible: page.inLezApp !== null
+                text: page.inLezApp ? page.inLezApp.text : ""
+                color: page.inLezApp && (page.inLezApp.state === "failed" || page.inLezApp.state === "no_app") ? Theme.palette.error : Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
+            }
 
             // Ids, for whoever adds the token to another wallet or checks it.
             Details {

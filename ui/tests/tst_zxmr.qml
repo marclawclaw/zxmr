@@ -7023,6 +7023,84 @@ Item {
             compare(copy.button.width, w)
         }
 
+        // The view's half of the request (token_logic_test.cpp has the whole of it): the picked market's own token.
+        function test_show_in_the_lez_app_asks_about_the_picked_token() {
+            const fx = top.loadFixture()
+            fx.extras.symbols = {} // as in Basecamp
+            const view = loaded(fx, 1280, "tokens")
+            const button = findChild(view, "showInLezApp"), said = findChild(view, "inLezApp")
+            const calls = []
+            view.client.calling.connect((m, a) => { if (m === "zxmr_ui.showInLezApp") calls.push(a) })
+            compare(button.text, "Show in LEZ App")
+            verify(button.visible && button.possible && !said.visible)
+            press(button.button)
+            compare(calls, [['{"symbol":"zXMR-1","definition":"5f238b312814571bd90648320265180153341962aeea2fec41ac4148c2e4767a",'
+                             + '"tokenProgram":"401033b68c62ed0ab969b6101129b563384a388549da6ee5b06729cb02f33fda",'
+                             + '"ataProgram":"8f1aced6779f1e13d7e49c65503d3290fa9d5290368e38d3fb084119a27d3c31"}', "regtest"]])
+            verify(said.visible)
+            compare(said.text, "Approve it in the LEZ App.")
+            // What came back about market 1's token is not said of market 5's.
+            press(findChild(view, "marketBalance1"))
+            tryVerify(() => !said.visible, 1000)
+            press(button.button)
+            compare(JSON.parse(calls[1][0]).definition, "2f20fc63dc999925e3116abd966dbc6ff1b10e47e3cbdf64824e70604c14dc92")
+            compare(JSON.parse(calls[1][0]).symbol, "zXMR-5")
+            verify(said.visible)
+        }
+
+        function test_show_in_the_lez_app_says_what_came_back_data() {
+            return [
+                { tag: "asked", state: "asking", bad: false },
+                { tag: "listed", state: "listed", bad: false },
+                { tag: "cancelled", state: "cancelled", bad: false },
+                { tag: "failed", state: "failed", bad: true },
+                { tag: "no app answers", state: "no_app", bad: true }
+            ]
+        }
+        function test_show_in_the_lez_app_says_what_came_back(row) {
+            const view = loaded(top.loadFixture(), 1280, "tokens")
+            const button = findChild(view, "showInLezApp"), said = findChild(view, "inLezApp")
+            view.client.backend.lezTokenJson = JSON.stringify({ definition: view.client.tokenOfMarket(1).definition, state: row.state, text: "Words for " + row.tag })
+            tryVerify(() => said.visible, 1000)
+            compare(said.text, "Words for " + row.tag)
+            compare(Qt.colorEqual(said.color, Theme.palette.error), row.bad)
+            verify(button.possible, "it can be asked again")
+        }
+
+        function test_show_in_the_lez_app_is_greyed_without_a_token_data() {
+            return [
+                { tag: "not read", tweak: fx => { delete fx.calls.token["1"] }, reason: "This token has not been read from LEZ yet." },
+                { tag: "not created", tweak: fx => { fx.calls.token["1"].supply = null }, reason: "This token does not exist on LEZ yet." }
+            ]
+        }
+        function test_show_in_the_lez_app_is_greyed_without_a_token(row) {
+            const fx = top.loadFixture()
+            row.tweak(fx)
+            const view = loaded(fx, 1280, "tokens")
+            const button = findChild(view, "showInLezApp")
+            verify(button.visible && !button.possible)
+            compare(button.reason, row.reason)
+            verify(button.reasonText.visible)
+        }
+
+        // A record without one of its ids goes as it is, and the backend's refusal is shown.
+        function test_show_in_the_lez_app_with_a_field_missing_data() {
+            return ["definition", "tokenProgram", "ataProgram"].map(field => ({ tag: field, field: field }))
+        }
+        function test_show_in_the_lez_app_with_a_field_missing(row) {
+            const fx = top.loadFixture()
+            delete fx.calls.token["1"][row.field]
+            const view = loaded(fx, 1280, "tokens")
+            const said = findChild(view, "inLezApp")
+            const calls = []
+            view.client.calling.connect((m, a) => { if (m === "zxmr_ui.showInLezApp") calls.push(JSON.parse(a[0])) })
+            press(findChild(view, "showInLezApp").button)
+            compare(calls.length, 1)
+            verify(!(row.field in calls[0]))
+            view.client.backend.lezTokenJson = JSON.stringify({ definition: calls[0].definition || "", state: "failed", text: "zXMR could not read all of it." })
+            tryVerify(() => said.visible && said.text === "zXMR could not read all of it.", 1000)
+        }
+
         // Redeem: the best vault is chosen for you (it can pay, the shortest queue, the best-backed),
         // the others are one click away, and Burn asks first.
         // A holder redeeming from a liquidated vault: when payouts start, greyed with that until then.

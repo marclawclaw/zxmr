@@ -57,6 +57,7 @@ public:
     void dismissVault() override;
     void readReserveBalance(QString wallet) override;
     void openLezWallet() override;
+    void showInLezApp(QString tokenJson, QString moneroNetwork) override;
     void watchLezWallet(bool on) override;
     void describeSetup(QString role, QString factsJson) override;
     void callModule(QString callId, QString module, QString method, QString argsJson, int timeoutMs) override;
@@ -85,6 +86,8 @@ private:
     void fetchResult(const QString &handle);
     struct Pending { QString receipt; Answer answer; QString intent; };
     std::map<QString, Pending> m_asks;
+    // Withdraws what was asked by `intent` and is not answered yet.
+    void dropIntent(const QString &intent);
 
     // A zxmr_module call that is a background job (job_logic.h): `start` makes the call and gives
     // its reply to the callback it is handed (answered, { ok, result | error }); then job_status is
@@ -156,7 +159,7 @@ private:
     bool m_selectRetrying = false;
     quint64 m_selectFailures = 0;
     void publishSelect(const QJsonObject &selection);
-    void dropSelectIntent();
+    quint64 m_tokenSeq = 0; // of the last showInLezApp
     // The node's own sends step aside while the selection needs the LEZ wallet: renewed by `m_aside`.
     void stepAside(int ms);
     bool m_asideHeld = false;

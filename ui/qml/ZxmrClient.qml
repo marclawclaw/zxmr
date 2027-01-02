@@ -330,6 +330,8 @@ QtObject {
     // { state: "asking" | "ok" | "failed", error }, and whether the wallet is unlocked now, which
     // the backend reads every few seconds while a page that says it is locked watches (watchLezWallet).
     readonly property var openLez: Z.parseOr(backend && backendReady ? backend.openLezJson : "", null)
+    // The market token the LEZ App was last asked to show (zxmr_ui.rep, lezTokenJson).
+    readonly property var lezToken: Z.parseOr(backend && backendReady ? backend.lezTokenJson : "", null)
     readonly property bool lezWalletOpen: backend && backendReady ? backend.lezWalletOpen === true : false
     // The wallet was unlocked while the card said it is locked: read LEZ again.
     onLezWalletOpenChanged: if (lezWalletOpen && setup === "wallet_closed") refresh()
@@ -431,6 +433,11 @@ QtObject {
         }
         property bool lezWalletOpen: client.fixtureMode && client.fixture.lezWalletOpen === true
         function openLezWallet() { client.calling("zxmr_ui.openLezWallet", []); openLezJson = JSON.stringify({ state: "asking", error: "" }) }
+        property string lezTokenJson: ""
+        function showInLezApp(token, network) {
+            client.calling("zxmr_ui.showInLezApp", [token, network])
+            lezTokenJson = JSON.stringify({ definition: JSON.parse(token).definition || "", state: "asking", text: "Approve it in the LEZ App." })
+        }
         function watchLezWallet(on) { client.calling("zxmr_ui.watchLezWallet", [on]) }
         property string reserveJson: client.fixtureMode && client.fixture.walletApp && client.fixture.walletApp.reserve
                                      ? JSON.stringify(client.fixture.walletApp.reserve) : ""
@@ -666,6 +673,13 @@ QtObject {
         if (!backend || !backendReady) return false
         backend.openLezWallet()
         return true
+    }
+    // Ask the LEZ App to show a market's zXMR: the person approves it there.
+    function showInLezApp(marketId) {
+        if (!backend || !backendReady) return
+        const t = tokenOfMarket(marketId) || {}
+        backend.showInLezApp(JSON.stringify({ symbol: symbolOf(marketId), definition: t.definition, tokenProgram: t.tokenProgram, ataProgram: t.ataProgram }),
+                             config.network || "")
     }
     // `who` (an item that says the wallet is locked) wants the wallet watched, or no longer does. The backend
     // has one watch, on while anyone wants it: a page that closes does not stop the one that opens.

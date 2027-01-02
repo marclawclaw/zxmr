@@ -1419,14 +1419,17 @@ of [logos-execution-zone-wallet-ui](https://github.com/logos-blockchain/logos-ex
 
 * **What we added.** `lez.accounts.select`, drafted in
   [LIP 601](https://github.com/logos-co/logos-lips/pull/601): the person
-  chooses in the LEZ App which account zXMR acts as. The LEZ App's account
-  lists can also be searched and sorted, with named accounts first.
+  chooses in the LEZ App which account zXMR acts as. `lez.tokens.watch`: zXMR
+  asks the LEZ App to show a market's zXMR, and the person approves it there.
+  The LEZ App then shows how much of it each account holds. The LEZ App's
+  account lists can also be searched and sorted, with named accounts first.
 * **Without it.** Very little changes. zXMR shows its own list of the
-  wallet's accounts instead. The button that opens the LEZ App looks for
+  wallet's accounts instead. The LEZ App does not show zXMR, so its balance is
+  only on zXMR's own page. The button that opens the LEZ App looks for
   `phi_lez_wallet_ui`, so it would need the official name.
 * **Upstream.** We have not opened an issue yet.
-* **We can drop it when** the official LEZ App answers `lez.accounts.select`,
-  or sooner if we accept zXMR's own list.
+* **We can drop it when** the official LEZ App answers `lez.accounts.select`
+  and `lez.tokens.watch`, or sooner if we accept zXMR's own list and balances.
 
 ### LEZ core: `lez_core` (our own build, not a fork)
 

@@ -45,6 +45,7 @@
     { "intent": "monero.wallet.receive_address" },
     { "intent": "monero.wallet.automate" },
     { "intent": "lez.accounts.select", "cardinality": "single" },
+    { "intent": "lez.tokens.watch", "cardinality": "single" },
     { "intent": "basecamp.apps.launch" }
   ],
   "codegen": {

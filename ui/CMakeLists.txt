@@ -34,6 +34,8 @@ logos_module(
         src/open_logic.cpp
         src/select_logic.h
         src/select_logic.cpp
+        src/token_logic.h
+        src/token_logic.cpp
         src/grant_logic.h
         src/grant_logic.cpp
         src/setup_logic.h
