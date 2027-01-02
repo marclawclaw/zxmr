@@ -167,9 +167,18 @@ ColumnLayout {
                 objectName: "chartHover"
                 anchors.fill: parent
                 hoverEnabled: true
-                onPositionChanged: mouse => chart.shown = plot.pointAt(mouse.x)
+                // Where in the window the pointer last was: a page that moves under a resting pointer is not the
+                // pointer's move, and the arrows' point stays.
+                property point rested: Qt.point(-1, -1)
+                function moved(x, y) {
+                    const at = mapToItem(null, x, y)
+                    if (Math.abs(at.x - rested.x) < 1 && Math.abs(at.y - rested.y) < 1) return false
+                    rested = at
+                    return true
+                }
+                onEntered: moved(mouseX, mouseY)
+                onPositionChanged: mouse => { if (moved(mouse.x, mouse.y) || !plot.activeFocus) chart.shown = plot.pointAt(mouse.x) }
                 onPressed: mouse => chart.shown = plot.pointAt(mouse.x)
-                // The arrows' point stays: a page that moves under a resting pointer leaves it too.
                 onExited: if (!plot.activeFocus) chart.shown = -1
             }
         }
