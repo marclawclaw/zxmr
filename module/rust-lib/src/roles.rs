@@ -543,7 +543,7 @@ pub fn left_behind(
         // What goes on without the person, and what it costs: the operator's duties, and a deposit's payment and proof.
         match role {
             Role::Operator => " Deadlines keep running, and missing one can cost you collateral.",
-            Role::User if held.deposits > 0 => " Deposit deadlines keep running, and missing one can cost you the bond.",
+            Role::User if held.deposits > 0 => " Deposit deadlines keep running, and missing one can cost you the bond and any XMR you sent but didn't prove.",
             _ => "",
         }
     )];
@@ -944,8 +944,8 @@ mod tests {
         };
         let two = [(1, 1_500_000_000_000), (3, 250_000_000_000)];
         assert!(user(0, 0, &[], false).is_empty());
-        assert_eq!(user(1, 0, &[], false), ["You have 1 deposit request open as Main (AAA…a). If you switch to Spare (BBB…b), you can't finish this request from here until you switch back. Nothing moves: the request stays with Main. Deposit deadlines keep running, and missing one can cost you the bond."]);
-        assert_eq!(user(1, 2, &[], false), ["You have 1 deposit request and 2 redemption requests open as Main (AAA…a). If you switch to Spare (BBB…b), you can't finish these requests from here until you switch back. Nothing moves: the requests stay with Main. Deposit deadlines keep running, and missing one can cost you the bond."]);
+        assert_eq!(user(1, 0, &[], false), ["You have 1 deposit request open as Main (AAA…a). If you switch to Spare (BBB…b), you can't finish this request from here until you switch back. Nothing moves: the request stays with Main. Deposit deadlines keep running, and missing one can cost you the bond and any XMR you sent but didn't prove."]);
+        assert_eq!(user(1, 2, &[], false), ["You have 1 deposit request and 2 redemption requests open as Main (AAA…a). If you switch to Spare (BBB…b), you can't finish these requests from here until you switch back. Nothing moves: the requests stay with Main. Deposit deadlines keep running, and missing one can cost you the bond and any XMR you sent but didn't prove."]);
         assert_eq!(user(0, 0, &two, false), ["You hold 1.5 zXMR-1 and 0.25 zXMR-3 as Main (AAA…a). If you switch to Spare (BBB…b), you can't redeem or send this zXMR from here until you switch back. Nothing moves: the zXMR stays with Main."]);
         assert_eq!(user(0, 1, &two[..1], false), ["You hold 1.5 zXMR-1, and have 1 redemption request open, as Main (AAA…a). If you switch to Spare (BBB…b), you can't redeem or send this zXMR, or finish this request, from here until you switch back. Nothing moves: all of it stays with Main."]);
         // A balance that could not be read is not taken for none.
