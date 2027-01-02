@@ -889,7 +889,7 @@ LogosDialog {
             id: reasonText
             objectName: "wizReason"
             Layout.fillWidth: true
-            Layout.maximumWidth: 300
+            Layout.maximumWidth: 280
             visible: wiz.step < wiz.reviewStep && wiz.reason !== ""
             text: wiz.reason
             color: Theme.palette.textTertiary
