@@ -32,7 +32,7 @@ Page {
                 // A market is its zXMR's name everywhere; its number is the small print.
                 name: client.symbolOf(m.id),
                 curator: qsTr("Market %1 · curated by %2").arg(m.id).arg(client.nameOf(m.curator, m.curatorAddress)),
-                supply: Z.xmr(m.supply, 1),
+                supply: Z.xmr(Z.mintedSupply(vs), 4),
                 collateral: m.collaterals.filter(c => !c.retired).map(c => Z.tokenLabel(c.spec.token, client.tokenMeta, c.spec.tokenAddress)).join(", "),
                 backing: backing === null ? qsTr("No price") : Z.ratioText(backing),
                 backingTone: backing === null ? "bad" : backing < secure ? "bad" : backing < secure * 1.1 ? "wait" : "ok",

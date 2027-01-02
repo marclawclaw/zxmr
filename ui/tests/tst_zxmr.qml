@@ -212,6 +212,12 @@ Item {
         }
 
         // check_terms: the bond covers the operator's fee and the curator's, within the market's limit.
+        // What is minted, without what a deposit nobody paid only reserves.
+        function test_minted_supply_leaves_out_unpaid_deposits() {
+            compare(Z.mintedSupply([{ issued: "1000000000000", to_be_issued: "2100000000000" }, { issued: 500000000000, to_be_issued: 0 }]), 1500000000000)
+            compare(Z.mintedSupply([]), 0)
+        }
+
         function test_terms_problem() {
             const m = top.loadFixture().calls.records.market.find(r => r.id === 6)   // curator fee 0.2%, bond at most 10%
             compare(Z.termsProblem(500, 30, m), "")
@@ -7298,7 +7304,7 @@ Item {
             verify(ids > 1)
             const held = amount => {
                 const t = JSON.parse(JSON.stringify(view.client.tokens))
-                const last = view.client.markets.filter(m => Z.num(m.supply) > 0)[ids - 1].id
+                const last = view.client.markets.filter(m => Z.mintedSupply(view.client.marketVaults(m.id)) > 0)[ids - 1].id
                 for (const k in t) t[k].balance = k === String(last) ? amount : "0"
                 view.client.tokens = t
             }

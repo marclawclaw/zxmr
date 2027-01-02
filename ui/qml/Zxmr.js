@@ -721,6 +721,12 @@ function depositQuote(piconero, v, market) {
     }
 }
 
+// The zXMR that exists, over `vaults`. The record's own `supply` also counts deposits that nobody has paid yet,
+// as the stake and the exposure cap must.
+function mintedSupply(vaults) {
+    return vaults.reduce(function (sum, v) { return sum + num(v.issued) }, 0)
+}
+
 // Collateral and stake over supply, each at its own price; null without one.
 function marketBacking(market, vaults) {
     var supply = num(market.supply)

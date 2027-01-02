@@ -15,7 +15,7 @@ Page {
     title: qsTr("Burn & Redeem")
     subtitle: qsTr("Burn zXMR and an operator pays the XMR to your address. If it doesn't pay in time, you are paid from its collateral, plus a penalty.")
 
-    readonly property var markets: client.markets.filter(m => Z.num(m.supply) > 0)
+    readonly property var markets: client.markets.filter(m => Z.mintedSupply(client.marketVaults(m.id)) > 0)
     // The token picked, by its market: kept as balances are read again. Until one is picked, the first held.
     property int pickedMarket: -1
     readonly property int marketIndex: {

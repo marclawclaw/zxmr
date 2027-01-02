@@ -66,7 +66,7 @@ CuratePage {
         visible: page.market !== null
         LogosStatCard {
             label: qsTr("Supply")
-            value: page.market ? Z.xmr(page.market.supply, 1) : ""
+            value: page.market ? Z.xmr(Z.mintedSupply(page.vaults), 4) : ""
             caption: page.market ? qsTr("%1 across %2").arg(page.client.symbolOf(page.market.id)).arg(Z.vaultsText(page.vaults.filter(v => Z.tag(v.status) === "Active").length)) : ""
         }
         LogosStatCard {
