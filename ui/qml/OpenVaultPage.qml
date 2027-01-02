@@ -63,6 +63,7 @@ Page {
     OperateQuery {
         id: operate
         client: page.client
+        followsClock: page.opened
         request: page.markets.length > 0 && page.market && page.client.hasRole("operator")
                  ? { method: "operate_view", args: [Object.assign({ account: page.client.operatorAccount, market: Z.num(page.market.id),
                                                                     collateral: page.option ? page.option.index : null, amount: amountField.text },
@@ -217,7 +218,20 @@ Page {
 
     // A flow that ended with the vault opened: the bridge is read again.
     readonly property bool opened: flow !== null && flow.state === "ok"
-    onOpenedChanged: if (opened) { confirming = false; amountField.text = ""; client.refresh() }
+    onOpenedChanged: if (opened) {
+        confirming = false
+        amountField.text = ""
+        // A read that is under way may have missed the vault.
+        if (client.loading) client.refreshAgain = true
+        else client.refresh()
+    }
+    // The vault it opened (a reserve backs one), null until the records are read again. Once it is open the
+    // form is done: the page shows the vault in its place, until Back or See my vault.
+    readonly property var newVault: opened ? client.vaults.find(v => Z.tag(v.status) === "Active"
+        && Z.addressString(v.reserve_address, client.config.network) === flow.reserve) || null : null
+    readonly property var newMarket: newVault ? client.market(newVault.market) : null
+    readonly property var newStanding: newVault && answer ? answer.vaults[newVault.id] || null : null
+    onBackRequested: if (opened) client.dismissVault()
 
     function stepText(step, state) {
         const w = flow && flow.wallet ? flow.wallet : qsTr("the reserve wallet")
@@ -267,6 +281,7 @@ Page {
 
         Card {
             objectName: "marketCard"
+            visible: !page.opened
             title: qsTr("1 · Market")
             subtitle: qsTr("Each market's curator sets the least collateral a vault registers with, for each token. You register the vault first; the curator approves you after (yes or no), and the vault then takes deposits, up to what the market lets one operator back.")
             Repeater {
@@ -290,6 +305,7 @@ Page {
 
         Card {
             objectName: "openTermsCard"
+            visible: !page.opened
             title: qsTr("2 · Collateral and terms")
             subtitle: qsTr("Locked in the market's escrow from your account until the vault owes nothing and you leave. Until the curator approves you, you can close the vault and take all of it back at once.")
 
@@ -368,6 +384,7 @@ Page {
 
         Card {
             objectName: "reserveCard"
+            visible: !page.opened
             title: qsTr("3 · Monero Reserve Account")
             subtitle: qsTr("Where Monero deposits are paid by users, to mint zXMR tokens. You pick the account in the Monero wallet app, and your node is allowed to sign for it.")
 
@@ -525,7 +542,8 @@ Page {
         Card {
             objectName: "confirmCard"
             visible: page.confirming && page.blocker === "" || page.flow !== null
-            title: qsTr("4 · Confirm")
+            title: !page.opened ? qsTr("4 · Confirm")
+                 : page.newVault ? qsTr("Vault %1 · market %2").arg(page.newVault.id).arg(page.newVault.market) : qsTr("Market %1").arg(page.flow.market)
             Field { visible: page.flow === null && page.market !== null; label: qsTr("Market"); labelWidth: 120
                     value: page.market ? qsTr("%1 · curated by %2").arg(page.market.id).arg(page.client.nameOf(page.market.curator, page.market.curatorAddress)) : "" }
             Field { visible: page.flow === null && page.option !== null; label: qsTr("Locks"); labelWidth: 120
@@ -546,7 +564,7 @@ Page {
             ColumnLayout {
                 objectName: "vaultSteps"
                 Layout.fillWidth: true
-                visible: page.flow !== null
+                visible: page.flow !== null && !page.opened
                 spacing: Theme.spacing.small
                 Repeater {
                     model: page.flow ? page.stepRows : []
@@ -575,6 +593,20 @@ Page {
                 title: page.flowNotice.title
                 message: page.flowNotice.text
             }
+            Tone {
+                objectName: "openedStanding"
+                Layout.fillWidth: true
+                visible: page.newStanding !== null
+                wrapMode: Text.Wrap
+                text: page.newStanding ? page.newStanding.line : ""
+                tone: page.newStanding ? page.newStanding.tone : "info"
+            }
+            Field { objectName: "openedCollateral"; visible: page.newMarket !== null; label: qsTr("Locked"); labelWidth: 120
+                    value: page.newMarket ? page.client.collateral(page.newMarket, page.newVault.collateral_index, page.newVault.collateral) : "" }
+            Field { objectName: "openedTerms"; visible: page.newVault !== null; label: qsTr("Terms"); labelWidth: 120
+                    value: page.newVault ? qsTr("fee %1 · bond %2").arg(Z.bps(page.newVault.terms.operator_fee_bps)).arg(Z.bps(page.newVault.terms.bond_bps)) : "" }
+            Field { objectName: "openedReserve"; visible: page.opened; label: qsTr("Reserve"); labelWidth: 120; mono: true
+                    value: page.opened ? page.flow.wallet + " · " + Z.short(page.flow.reserve, 8) : "" }
             Details {
                 objectName: "vaultTechnical"
                 visible: page.refusal !== null
@@ -660,8 +692,8 @@ Page {
         if (f.state === "ok")
             // The LEZ transaction's state first (the module says it: "Included in LEZ block 1234").
             return { severity: LogosNotice.Success, title: qsTr("Vault opened"),
-                     text: f.note ? qsTr("%1: it is in the list of your vaults. The Dashboard says whether it waits for the curator's approval, or takes deposits at your terms. Activities shows what the vault owes and by when: look there often.").arg(f.note)
-                                  : qsTr("It is in the list of your vaults. The Dashboard says whether it waits for the curator's approval, or takes deposits at your terms. Activities shows what the vault owes and by when: look there often.") }
+                     text: f.note ? qsTr("%1. Activities shows what the vault owes and by when: look there often.").arg(f.note)
+                                  : qsTr("Activities shows what the vault owes and by when: look there often.") }
         if (f.state === "needs_grant")
             return { severity: LogosNotice.Warning, title: qsTr("Nothing was signed or sent"),
                      text: qsTr("%1. Grant it in the Monero wallet app, then open the vault again.").arg(err) }
