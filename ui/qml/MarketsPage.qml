@@ -109,11 +109,11 @@ Page {
         }
         columns: [
             LogosTableColumn {
-                title: qsTr("Market"); role: "name"; minWidth: 150; preferredWidth: 200
+                title: qsTr("Market"); role: "name"; minWidth: 150; preferredWidth: 300
                 cellDelegate: TwoLines { first: rowItem ? rowItem.name : ""; second: rowItem ? rowItem.curator : "" }
             },
             LogosTableColumn { title: qsTr("Supply"); role: "supply"; minWidth: 90 },
-            LogosTableColumn { title: qsTr("Collateral"); role: "collateral"; minWidth: 110; priority: 3 },
+            LogosTableColumn { title: qsTr("Collateral"); role: "collateral"; minWidth: 110; preferredWidth: 220; priority: 3 },
             LogosTableColumn {
                 title: qsTr("Backing"); role: "backing"; minWidth: 80
                 cellDelegate: LogosText {
@@ -128,7 +128,7 @@ Page {
                 title: qsTr("Operator fees"); role: "opFees"; minWidth: 110
                 cellDelegate: TwoLines { first: rowItem ? rowItem.opFees : ""; second: rowItem ? rowItem.ops : "" }
             },
-            LogosTableColumn { title: qsTr("Free capacity"); role: "capacity"; minWidth: 100; priority: 1 },
+            LogosTableColumn { title: qsTr("Free capacity"); role: "capacity"; minWidth: 120; priority: 1 },
             LogosTableColumn {
                 title: ""; role: "marketId"; minWidth: 170; preferredWidth: 190; fillWidth: true; card: "hidden"
                 cellDelegate: Item {

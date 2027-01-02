@@ -13,6 +13,8 @@ Page {
 
     required property ZxmrClient client
     property int depositId: -1
+    // What was typed to prove another deposit's payment is not this one's.
+    onDepositIdChanged: { txid.text = ""; txKey.text = "" }
     signal depositOpened(int id)
     signal marketsRequested()
 
@@ -115,7 +117,7 @@ Page {
         if (f.step === "unlock" || f.step === "prepare" || f.step === "review")
             return { severity: f.state === "cancelled" ? LogosNotice.Info : LogosNotice.Error,
                      title: f.state === "cancelled" ? qsTr("Cancelled: nothing was sent") : qsTr("Not paid: nothing was sent"),
-                     text: f.state === "cancelled" ? qsTr("You can pay again.") : qsTr("%1. You can pay again.").arg(err) }
+                     text: f.state === "cancelled" ? qsTr("You can pay again.") : qsTr("%1. You can pay again.").arg(Z.shortOfXmr(err, Z.xmr(page.deposit.requested, 12) + " XMR", qsTr("The wallet")) || err) }
         if (f.step === "txkey")
             return { severity: LogosNotice.Warning, title: qsTr("Paid, not proven yet"),
                      text: qsTr("Sent in %1, but its key was not shared (%2). The key is what proves the payment; ask for it again.").arg(Z.short(f.txid, 8)).arg(f.state === "cancelled" ? qsTr("declined") : err) }

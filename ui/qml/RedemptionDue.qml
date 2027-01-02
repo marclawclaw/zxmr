@@ -111,7 +111,7 @@ ColumnLayout {
         if (f.state === "failed") return f.step === "done" ? f.error
             // The app's bare refusal: it shows one payment at a time.
             : f.step === "review" && f.error === "failed" ? qsTr("Not paid, nothing was sent: the Monero wallet app did not show the payment. If it still shows an earlier one, close that there, then pay again.")
-            : qsTr("Not paid, nothing was sent: %1.").arg(f.error)
+            : qsTr("Not paid, nothing was sent: %1.").arg(Z.shortOfXmr(f.error, amountText, wallet) || f.error)
         return ""
     }
     readonly property bool flowFailed: flow !== null && flow.state === "failed"

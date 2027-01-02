@@ -6325,6 +6325,23 @@ Item {
             tryVerify(() => reason(view, "act_pay_19") === "", 2000)
         }
 
+        // The reserve cannot cover the redemption and the fee: what it lacks and what to do, not wallet2's words.
+        function test_activities_the_reserve_cannot_cover_a_payment_data() {
+            return [
+                { tag: "too little", error: "failed: not enough money to transfer, overall balance only 0.398189200000, sent amount 0.400000000000",
+                  says: /reserve-north holds 0\.3981892 XMR, less than .* XMR and the network fee\. Send it the missing XMR first\.$/ },
+                { tag: "locked", error: "failed: not enough money to transfer, available only 0.000000000000, sent amount 0.400000000000",
+                  says: /reserve-north can spend 0 XMR now, .*waits for 10 Monero blocks/ }
+            ]
+        }
+        function test_activities_the_reserve_cannot_cover_a_payment(row) {
+            const view = loaded("operate", 1280, "operate/activities", fx => {
+                fx.walletApp.payout = { redemption: 19, step: "prepare", state: "failed", error: row.error, wallet: "reserve-north" }
+            })
+            tryVerify(() => findChild(view, "payoutFlow_19") !== null && findChild(view, "payoutFlow_19").text !== "", 2000)
+            verify(row.says.test(findChild(view, "payoutFlow_19").text), findChild(view, "payoutFlow_19").text)
+        }
+
         // Not in a block yet: what the wallet just sent is not offered to be forgotten, what the person entered is.
         function test_activities_a_payment_not_found_data() {
             return [ { tag: "just sent", ago: 60000, wrong: false }, { tag: "sent long ago", ago: 3600000, wrong: true }, { tag: "entered", ago: -1, wrong: true } ]
@@ -7111,6 +7128,16 @@ Item {
         }
 
         // Past its deadline a deposit is not to be paid any more; a payment already made can still be proven.
+        // A transaction id typed for one deposit is not carried to another.
+        function test_what_proves_one_deposit_is_not_left_for_another() {
+            const view = loaded(top.loadFixture(), 1280, "deposit/17")
+            findChild(view, "txidField").text = paidTx
+            findChild(view, "txKeyField").text = "ab"
+            view.show("deposit/16")
+            compare(findChild(view, "txidField").text, "")
+            compare(findChild(view, "txKeyField").text, "")
+        }
+
         function test_a_deposit_not_paid_in_time_is_not_offered_for_payment() {
             const view = loaded(top.loadFixture(), 1280, "deposit/17")
             const d = view.client.deposits.find(x => Number(x.id) === 17)
@@ -7252,6 +7279,43 @@ Item {
             wait(50)
             verify(findChild(view, "burnButtonConfirm").visible)
             compare(calls.filter(c => c.m === "submit").length, 0)
+        }
+
+        // The token picked stays picked when balances are read again; until one is, it is the first one held.
+        function test_the_token_to_burn_stays_the_one_picked() {
+            const view = loaded(top.loadFixture(), 1280, "redeem")
+            const box = findChild(view, "tokenBox")
+            const ids = box.model.length
+            verify(ids > 1)
+            const held = amount => {
+                const t = JSON.parse(JSON.stringify(view.client.tokens))
+                const last = view.client.markets.filter(m => Z.num(m.supply) > 0)[ids - 1].id
+                for (const k in t) t[k].balance = k === String(last) ? amount : "0"
+                view.client.tokens = t
+            }
+            held("1500000000000")
+            tryCompare(box, "currentIndex", ids - 1, 1000)
+            box.currentIndex = 0
+            box.activated(0)
+            held("400000000000")
+            wait(50)
+            compare(box.currentIndex, 0)
+            box.currentIndex = ids - 1
+            box.activated(ids - 1)
+            held("0")
+            wait(50)
+            compare(box.currentIndex, ids - 1)
+        }
+
+        // The reserve's address, copied to pay a deposit, is not the person's: the XMR would be the operator's.
+        function test_a_redemption_to_a_reserve_is_refused() {
+            const view = loaded(top.loadFixture(), 1280, "redeem")
+            const burn = findChild(view, "burnButton")
+            compare(burn.reason, "")
+            const v = view.client.vaults.find(v => Z.addressString(v.reserve_address, view.client.market(v.market).source.network) !== "")
+            findChild(view, "addressField").text = Z.addressString(v.reserve_address, view.client.market(v.market).source.network)
+            compare(burn.reason, "That is the reserve of vault " + v.id + ": the XMR would go to its operator, not to you. Enter your own address.")
+            verify(!burn.possible)
         }
 
         // What a burn does is read before it is confirmed: all of it, inside its card.

@@ -931,6 +931,17 @@ function parseAddress(s, network) {
 
 // ── Records the view shows ──────────────────────────────────────────────
 
+// A payment that wallet2 refused for want of XMR, in words; "" for any other refusal. What it has just received,
+// the change of its own payments included, is locked for 10 blocks and not in what is "available".
+function shortOfXmr(err, amount, wallet) {
+    var m = /not enough money to transfer, (overall balance|available) only ([0-9.]+)/.exec(String(err || ""))
+    if (!m) return ""
+    var held = m[2].replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "") + " XMR"
+    return m[1] === "available"
+        ? wallet + " can spend " + held + " now, less than " + amount + " and the network fee. What it just received, its change included, waits for 10 Monero blocks (about 20 min)"
+        : wallet + " holds " + held + ", less than " + amount + " and the network fee. Send it the missing XMR first"
+}
+
 function vaultsText(n) { return n === 1 ? "1 vault" : count(n) + " vaults" }
 
 function vaultsOf(marketId, vaults) {

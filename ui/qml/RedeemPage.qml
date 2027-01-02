@@ -16,7 +16,13 @@ Page {
     subtitle: qsTr("Burn zXMR and an operator pays the XMR to your address. If it doesn't pay in time, you are paid from its collateral, plus a penalty.")
 
     readonly property var markets: client.markets.filter(m => Z.num(m.supply) > 0)
-    readonly property var market: markets.length > 0 ? markets[Math.max(0, Math.min(tokenBox.currentIndex, markets.length - 1))] : null
+    // The token picked, by its market: kept as balances are read again. Until one is picked, the first held.
+    property int pickedMarket: -1
+    readonly property int marketIndex: {
+        const at = markets.findIndex(m => Z.num(m.id) === pickedMarket)
+        return at >= 0 ? at : Math.max(0, markets.findIndex(m => balanceOf(m) !== "" && balanceOf(m) !== "0"))
+    }
+    readonly property var market: markets.length > 0 ? markets[marketIndex] : null
     readonly property var vaults: market ? client.marketVaults(market.id).filter(v => Z.tag(v.status) === "Active" && Z.num(v.issued) - Z.num(v.handing_over) > 0) : []
     property int picked: -1
     // The vault chosen for you: one that can pay the whole amount, then the
@@ -39,6 +45,14 @@ Page {
     readonly property string symbol: market ? client.symbolOf(market.id) : "zXMR"
     readonly property string amountPico: Z.parseXmr(amountField.text) || ""
     readonly property var address: addressField.text.trim() === "" ? null : Z.parseAddress(addressField.text, market ? market.source.network : client.config.network)
+    // A vault's reserve, likely the address last copied here to pay a deposit: paid there, the XMR is its operator's.
+    readonly property var reserveOf: {
+        const typed = addressField.text.trim()
+        return typed === "" ? null : client.vaults.find(v => {
+            const m = client.market(v.market)
+            return m !== null && Z.addressString(v.reserve_address, m.source.network) === typed
+        }) || null
+    }
     readonly property var balances: Object.keys(client.tokens).length > 0 ? client.tokens : null
     property string sendError: ""
     property bool busy: false
@@ -101,6 +115,7 @@ Page {
         if (held !== null && Z.num(amountPico) > held) return qsTr("You hold %1, less than that.").arg(Z.xmr(held, 6) + " " + symbol)
         if (addressField.text.trim() === "") return qsTr("Enter the Monero address to be paid at.")
         if (address === null || address.error !== undefined) return qsTr("That Monero address can't be used: see above.")
+        if (reserveOf !== null) return qsTr("That is the reserve of vault %1: the XMR would go to its operator, not to you. Enter your own address.").arg(reserveOf.id)
         if (vault === null) return qsTr("No operator has zXMR to redeem here.")
         return ""
     }
@@ -133,12 +148,24 @@ Page {
             LogosText { text: qsTr("Token"); color: Theme.palette.textSecondary }
             LogosComboBox {
                 id: tokenBox
+                objectName: "tokenBox"
                 Layout.fillWidth: true
                 model: page.markets.map(m => {
                     const b = page.balanceOf(m)
                     return page.client.symbolOf(m.id) + (b !== "" ? qsTr(" · you hold %1").arg(b) : "")
                 })
-                onCurrentIndexChanged: page.picked = -1
+                // A combo box goes back to its first entry when its entries change.
+                function show() { currentIndex = page.markets.length > 0 ? page.marketIndex : -1 }
+                onModelChanged: Qt.callLater(show)
+                Component.onCompleted: show()
+                onActivated: index => {
+                    page.pickedMarket = Z.num(page.markets[index].id)
+                    page.picked = -1
+                }
+                Connections {
+                    target: page
+                    function onMarketIndexChanged() { tokenBox.show() }
+                }
             }
             LogosText {
                 Layout.fillWidth: true
@@ -272,7 +299,7 @@ Page {
                     primary: true
                     client: page.client
                     spend: [{ spend: "request_redemption" }]
-                    text: qsTr("Burn %1 %2").arg(page.amountPico !== "" ? Z.xmr(page.amountPico, 12) : "").arg(page.symbol)
+                    text: page.amountPico !== "" ? qsTr("Burn %1 %2").arg(Z.xmr(page.amountPico, 12)).arg(page.symbol) : qsTr("Burn %1").arg(page.symbol)
                     confirmText: qsTr("Burn and redeem")
                     detail: page.vault ? qsTr("This burns %1 %2 for good. %3 is then asked to pay %1 XMR to %4 within %5; if it doesn't, you can take its collateral instead.")
                                          .arg(Z.xmr(page.amountPico, 12)).arg(page.symbol).arg(page.client.nameOf(page.vault.operator, page.vault.operatorAddress))
