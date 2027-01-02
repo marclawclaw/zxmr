@@ -61,6 +61,16 @@ pub fn pending<'a>(market: &'a Market, now: u64) -> Vec<Pend<'a>> {
     out
 }
 
+/// Why the market takes no proposal now, or "": it holds the most changes it may
+/// ([`zxmr_core::MAX_PENDING_CHANGES`]), and none expires.
+pub fn full_reason(market: &Market) -> String {
+    let waiting = market.pending.len();
+    if waiting < zxmr_core::MAX_PENDING_CHANGES {
+        return String::new();
+    }
+    format!("{waiting} changes are waiting on the timelock, the most a market may have. Execute or cancel one first.")
+}
+
 /// The approval of `operator` on the timelock: the one that takes effect first. `None` if there is none.
 pub fn approval_proposal<'a>(market: &'a Market, operator: &str, now: u64) -> Option<Pend<'a>> {
     let who = fmt::hex(operator);

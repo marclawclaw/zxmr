@@ -3,6 +3,7 @@
 use serde_json::{json, Map, Value};
 
 use super::changes::{self, Pend, State};
+use super::duties;
 use super::fmt;
 use super::health;
 use super::model::{Change, Env, Market, Records};
@@ -38,8 +39,9 @@ use super::params;
 ///                  "timing": "Effective in 3 days (<when>)."
 ///                          | "Due now: anyone may execute it."
 ///                          | "Out of date: the market's parameters changed after it was proposed; cancel it.",
-///                  "executeReason": "" (executable) | "Not due yet: it can be executed from …"
-///                                   | "Out of date: …: the program refuses it.",
+///                  "executeReason": "" (executable) | "Not due yet: it can be executed in 3 days (<when>)."
+///                                   | "Out of date: …: the program refuses it." | what the program would refuse it
+///                                   // for ("USDL is listed already: …", "It would leave …"),
 ///                  // ApproveOperator only ("extra": not the one its operator's row shows, a second for it):
 ///                  "operator": hex, "extra": false, "rowText": "Pending: due now." | "Pending: effective in 3 days (<when>).",
 ///                  // SetFeed only:
@@ -49,6 +51,10 @@ use super::params;
 ///   // the same for the least collateral a vault registers with (SetMinCollateral):
 ///   "minimum": { "0": { "text": "1,000 USDL", "pending": "" | "Pending: 2,000 USDL, effective …." } },
 ///   // what is pending for each collateral (its feed's and its minimum's lines), by index, one per line:
+///   // why nothing more can be proposed (the timelock holds the most changes it may), or "":
+///   "proposeReason": "",
+///   // why the feed of a collateral cannot be changed (no other feed prices its token), by index, or "":
+///   "feedReason": { "0": "" },
 ///   "collateralPending": { "0": "", "1": "Pending: price feed 9e1a…5413, effective …." },
 ///   "health": {
 ///     "stake": { "have": "40000000000", "needed": "…",   // the stake token's base units
@@ -120,6 +126,7 @@ pub fn build(records: &Records, market_id: u64, env: &Env) -> Result<Value, Stri
     // The least collateral of each listed token, and what is proposed for it.
     let mut minimum = Map::new();
     let mut collateral_pending = Map::new();
+    let mut feed_reason = Map::new();
     for (index, c) in market.collaterals.iter().enumerate() {
         let meta = env.token_meta(&c.spec.token);
         let pending = list
@@ -142,6 +149,15 @@ pub fn build(records: &Records, market_id: u64, env: &Env) -> Result<Value, Stri
             .filter(|l| !l.is_empty())
             .collect();
         collateral_pending.insert(index.to_string(), json!(lines.join("\n")));
+        // (feeds that were not read say nothing)
+        let other = env.oracle.is_none()
+            || env
+                .feeds_for(&c.spec.token)
+                .iter()
+                .any(|f| f.account != c.spec.feed || f.program != c.spec.feed_program);
+        let why =
+            if other { "" } else { "No other feed prices XMR in this token. Create one on Relay · Oracle first." };
+        feed_reason.insert(index.to_string(), json!(why));
     }
 
     // Health, with the stake in words.
@@ -177,6 +193,8 @@ pub fn build(records: &Records, market_id: u64, env: &Env) -> Result<Value, Stri
         "operatorList": operator_list,
         "minimum": minimum,
         "collateralPending": collateral_pending,
+        "proposeReason": changes::full_reason(market),
+        "feedReason": feed_reason,
         "activity": activity,
         "fees": fees,
     }))
@@ -226,6 +244,58 @@ pub const STALE_TIMING: &str = "Out of date: the market's parameters changed aft
 pub const PARAMS_NOTE: &str = "Only one of these can apply: whichever is executed first makes the others stale.";
 pub const STALE_REASON: &str = "Out of date: the market's parameters changed after it was proposed, so the program refuses it. Cancel it and propose it again.";
 
+/// Why change `p` cannot be executed now, or "": what the program checks as it executes it.
+pub fn execute_reason(market: &Market, p: &Pend, env: &Env) -> String {
+    match (p.state, p.change) {
+        (State::Waiting, _) => {
+            format!("Not due yet: it can be executed {}.", fmt::when_within(p.executable_at, env.now))
+        }
+        (State::Stale, _) => STALE_REASON.to_owned(),
+        (State::Due, Change::Unstake { amount }) => unstake_reason(market, *amount, env),
+        (State::Due, Change::ListCollateral(spec)) => {
+            if market.collaterals.len() >= zxmr_core::MAX_COLLATERALS {
+                format!("The market lists {} tokens, the most it may: cancel this change.", market.collaterals.len())
+            } else if market.collaterals.iter().any(|c| !c.retired && c.spec.token == spec.token) {
+                format!(
+                    "{} is listed already: retire that listing first, or cancel this change.",
+                    env.token_label(&spec.token)
+                )
+            } else {
+                String::new()
+            }
+        }
+        (State::Due, _) => String::new(),
+    }
+}
+
+/// Why `amount` of the stake cannot be paid out now, or "": what is left has to cover the minimum (`check_stake`).
+fn unstake_reason(market: &Market, amount: u128, env: &Env) -> String {
+    let meta = env.stake_meta(market);
+    let Some(left) = market.stake.checked_sub(amount) else {
+        return format!(
+            "Only {} is staked, less than this takes out: cancel this change.",
+            fmt::units(market.stake, meta.as_ref())
+        );
+    };
+    if market.supply == 0 || market.params.min_stake_bps == 0 {
+        return String::new();
+    }
+    let no_price =
+        duties::price_reason(market, market.stake_index, market.params.max_price_age, env, "checking what has to stay");
+    if !no_price.is_empty() {
+        return no_price;
+    }
+    let needed = env.price_of(market, market.stake_index).and_then(|p| market.stake_needed(p.collateral_per_xmr));
+    match needed {
+        Some(needed) if left < needed => format!(
+            "It would leave {} staked, and the supply needs {}. Add stake first, or cancel this change.",
+            fmt::units(left, meta.as_ref()),
+            fmt::units(needed, meta.as_ref())
+        ),
+        _ => String::new(),
+    }
+}
+
 fn pending_json(market: &Market, list: &[Pend], p: &Pend, env: &Env) -> Value {
     let now = env.now;
     let timing = match p.state {
@@ -233,18 +303,11 @@ fn pending_json(market: &Market, list: &[Pend], p: &Pend, env: &Env) -> Value {
         State::Due => "Due now: anyone may execute it.".to_owned(),
         State::Stale => STALE_TIMING.to_owned(),
     };
-    let execute_reason = match p.state {
-        State::Waiting => {
-            format!("Not due yet: it can be executed from {}.", fmt::when_within(p.executable_at, now))
-        }
-        State::Stale => STALE_REASON.to_owned(),
-        State::Due => String::new(),
-    };
     let mut o = json!({
         "id": p.id, "kind": p.kind(), "state": p.state.as_str(),
         "executableAt": p.executable_at,
         "line": changes::change_line(market, p, env),
-        "timing": timing, "executeReason": execute_reason,
+        "timing": timing, "executeReason": execute_reason(market, p, env),
     });
     match p.change {
         Change::ApproveOperator { operator } => {
@@ -359,7 +422,7 @@ mod tests {
         assert_eq!(p23["kind"], "ApproveOperator");
         assert_eq!(p23["state"], "waiting");
         assert!(p23["timing"].as_str().unwrap().starts_with("Effective in "));
-        assert!(p23["executeReason"].as_str().unwrap().starts_with("Not due yet: it can be executed from in "));
+        assert!(p23["executeReason"].as_str().unwrap().starts_with("Not due yet: it can be executed in "));
         assert!(p23["rowText"].as_str().unwrap().starts_with("Pending: effective in "), "{p23}");
         // The proposed parameter value is on its row, the others are not.
         assert!(v["params"]["curator_fee_bps"]["pending"]
@@ -408,6 +471,70 @@ mod tests {
         for key in ["operators", "applicants", "waiting", "vaults"] {
             assert!(v.get(key).is_none(), "{key}");
         }
+    }
+
+    /// What `executeReason` says of `change`, due, in market 1 with `edit` applied to it.
+    fn due(change: Value, edit: impl FnOnce(&mut Market, &mut Env)) -> String {
+        let (mut r, mut env) = setup();
+        let p = json!({ "change": change, "executable_at": env.now });
+        r.markets[0].pending = [(50, serde_json::from_value(p).unwrap())].into();
+        edit(&mut r.markets[0], &mut env);
+        build(&r, 1, &env).unwrap()["pending"][0]["executeReason"].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn a_stake_withdrawal_leaves_the_minimum() {
+        // 40,000 USDL staked; the minimum, 10% of 120,460 XMR at 165.8 USDL, is 19,972.268 USDL.
+        let take = |amount: u64| json!({ "Unstake": { "amount": amount.to_string() } });
+        let most = 40_000_000_000 - 19_972_268_000;
+        assert_eq!(due(take(most), |_, _| ()), "");
+        assert_eq!(
+            due(take(most + 1), |_, _| ()),
+            "It would leave 19,972 USDL staked, and the supply needs 19,972 USDL. Add stake first, or cancel this change."
+        );
+        assert_eq!(
+            due(take(40_000_000_001), |_, _| ()),
+            "Only 40,000 USDL is staked, less than this takes out: cancel this change."
+        );
+        // The minimum is checked at a fresh price; a market with no supply has none to check.
+        assert!(due(take(1), |_, e| e.now += 3_600_000).starts_with("The price of USDL is 1 h 2 min old"));
+        assert_eq!(
+            due(take(1), |_, e| e.oracle = None),
+            "USDL has no price yet: checking what has to stay waits for one."
+        );
+        assert_eq!(due(take(40_000_000_000), |m, e| (m.supply, e.oracle) = (0, None)), "");
+    }
+
+    #[test]
+    fn a_listing_is_not_executed_twice() {
+        let (r, _) = setup();
+        let listed = serde_json::to_value(&r.markets[0].collaterals[1].spec.token).unwrap();
+        let list = json!({ "ListCollateral": { "token": listed, "feed": "", "feed_program": "",
+            "secure_ratio_bps": 15000, "liquidation_ratio_bps": 12000 } });
+        assert_eq!(
+            due(list.clone(), |_, _| ()),
+            "LGO (native) is listed already: retire that listing first, or cancel this change."
+        );
+        assert_eq!(due(list.clone(), |m, _| m.collaterals[1].retired = true), "");
+        let full = due(list, |m, _| {
+            m.collaterals[1].retired = true;
+            m.collaterals.resize(zxmr_core::MAX_COLLATERALS, m.collaterals[1].clone());
+        });
+        assert_eq!(full, "The market lists 16 tokens, the most it may: cancel this change.");
+    }
+
+    #[test]
+    fn a_feed_is_changed_only_to_another_one_of_its_token() {
+        let (r, mut env) = setup();
+        let why = |env: &Env| build(&r, 1, env).unwrap()["feedReason"].clone();
+        assert_eq!(why(&env), json!({ "0": "", "1": "" }));
+        // Without the second feed of USDL:
+        env.oracle.as_mut().unwrap().feeds.retain(|f| f.price.is_some());
+        let none = "No other feed prices XMR in this token. Create one on Relay · Oracle first.";
+        assert_eq!(why(&env), json!({ "0": none, "1": "" }));
+        // Feeds that were not read say nothing.
+        env.oracle = None;
+        assert_eq!(why(&env), json!({ "0": "", "1": "" }));
     }
 
     #[test]

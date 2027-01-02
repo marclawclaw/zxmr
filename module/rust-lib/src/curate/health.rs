@@ -7,7 +7,6 @@
 
 use std::collections::BTreeMap;
 
-use monero_lightclient::wide::mul_div;
 use serde_json::{json, Value};
 
 use super::changes::{self, State};
@@ -153,18 +152,12 @@ pub struct Health {
 
 /// What a curator watches. `vaults` are the market's (others are ignored).
 pub fn health(market: &Market, vaults: &[&Vault], env: &Env) -> Health {
-    let supply = market.supply;
-    let bps = u128::from(market.params.min_stake_bps);
     let mut stake = StakeHealth { have: market.stake, needed: 0, state: "none" };
-    if supply > 0 && bps > 0 {
+    if market.supply > 0 && market.params.min_stake_bps > 0 {
         match env.price_of(market, market.stake_index) {
             None => stake.state = "noprice",
             Some(p) => {
-                // ceil(supply * bps / 10000 valued at the stake token's price).
-                stake.needed = supply
-                    .checked_mul(bps)
-                    .and_then(|s| mul_div(s, p.collateral_per_xmr, fmt::PICONERO * 10_000, true))
-                    .unwrap_or(u128::MAX);
+                stake.needed = market.stake_needed(p.collateral_per_xmr).unwrap_or(u128::MAX);
                 stake.state = if stake.have >= stake.needed { "ok" } else { "short" };
             }
         }

@@ -579,9 +579,13 @@ pub fn parse_units(text: &str, meta: Option<&TokenMeta>) -> Option<u128> {
     fmt::parse_decimal(&t, meta.and_then(|m| m.decimals).unwrap_or(0))
 }
 
-fn stake_problems(d: &Draft, meta: Option<&TokenMeta>) -> Vec<Problem> {
+fn stake_problems(d: &Draft, token: &str, meta: Option<&TokenMeta>, held: Option<u128>, env: &Env) -> Vec<Problem> {
     let mut out = vec![];
-    if parse_units(&d.stake, meta).is_none_or(|s| s == 0) {
+    let stake = parse_units(&d.stake, meta).filter(|s| *s > 0);
+    if let Some(short) = stake.and_then(|s| plans::short_of(token, s, held, env)) {
+        out.push(Problem::new("stake", "a stake the account can pay", short));
+    }
+    if stake.is_none() {
         let message = match meta.filter(|m| m.decimals.is_some()) {
             Some(m) => {
                 format!(
@@ -597,7 +601,14 @@ fn stake_problems(d: &Draft, meta: Option<&TokenMeta>) -> Vec<Problem> {
 }
 
 /// Each step's problems, in the order of [`SEQUENCE`].
-fn step_problems(d: &Draft, ts: &[TokenState], env: &Env, stake_meta: Option<&TokenMeta>) -> Vec<Vec<Problem>> {
+fn step_problems(
+    d: &Draft,
+    ts: &[TokenState],
+    env: &Env,
+    stake_meta: Option<&TokenMeta>,
+    held: Option<u128>,
+) -> Vec<Vec<Problem>> {
+    let stake_token = ts.get(d.stake_row()).map_or("", |t| t.id.as_str());
     let mut by_param = param_problems(d, env);
     SEQUENCE
         .iter()
@@ -612,7 +623,7 @@ fn step_problems(d: &Draft, ts: &[TokenState], env: &Env, stake_meta: Option<&To
                     .unwrap_or_default(),
             };
             if extra == "stake" {
-                out.extend(stake_problems(d, stake_meta));
+                out.extend(stake_problems(d, stake_token, stake_meta, held, env));
             }
             out
         })
@@ -938,7 +949,11 @@ pub fn build(request: &Value, env: &Env, records: &Records) -> Result<Value, Str
         env.source = r.source;
     }
     let stake_meta = ts.get(d.stake_row()).and_then(|t| t.meta.clone());
-    let problems = step_problems(&d, &ts, &env, stake_meta.as_ref());
+    let balance = request["balance"]
+        .as_str()
+        .and_then(|b| b.trim().parse::<u128>().ok())
+        .or_else(|| request["balance"].as_u64().map(u128::from));
+    let problems = step_problems(&d, &ts, &env, stake_meta.as_ref(), balance);
 
     let stake_price = feed_price(&env, &d.rows[d.stake_row()].feed);
     let stake = parse_units(&d.stake, stake_meta.as_ref()).filter(|s| *s > 0);
@@ -973,10 +988,6 @@ pub fn build(request: &Value, env: &Env, records: &Records) -> Result<Value, Str
         }
         _ => String::new(),
     };
-    let balance = request["balance"]
-        .as_str()
-        .and_then(|b| b.trim().parse::<u128>().ok())
-        .or_else(|| request["balance"].as_u64().map(u128::from));
     let over = matches!((balance, stake), (Some(b), Some(s)) if s > b);
     let balance_meta = stake_meta
         .clone()
@@ -1213,7 +1224,7 @@ mod tests {
     }
 
     fn step3(d: &Draft, meta: Option<&TokenMeta>) -> Vec<Problem> {
-        stake_problems(d, meta)
+        stake_problems(d, "", meta, None, &Env::default())
     }
 
     #[test]
@@ -1376,6 +1387,42 @@ mod tests {
         let a = build(&req, &e, &Records::default()).unwrap();
         assert_eq!(a["stakeBalanceText"], "Your balance: 500.00 LGO.");
         assert_eq!(a["stakeOverBalance"], false);
+    }
+
+    /// The market's token is made before the market opens: a stake the account cannot pay stops the form first.
+    #[test]
+    fn a_stake_above_the_balance_does_not_go_on() {
+        let e = env();
+        let mut req = request(vec![checked(NATIVE_FEED, "native")], "50");
+        req["plan"] = true.into();
+        req["choice"] = json!({ "program": "aa".repeat(32), "config": "cc".repeat(32), "image_id": "bb".repeat(32), "exposure_cap": null });
+        let mut answer = |balance: &str, fee: Option<u128>| {
+            req["balance"] = balance.into();
+            build(&req, &Env { fee, ..e.clone() }, &Records::default()).unwrap()
+        };
+        let stake = |a: &Value| a["steps"][3].clone();
+        // 50 LGO are staked; the two fees come out of the same LGO.
+        let fee = Some(27_000_000);
+        let enough = answer("50040500000", fee);
+        assert_eq!(stake(&enough)["problems"], json!([]));
+        assert!(enough["plan"]["instruction"].is_string());
+        for (balance, fee, message) in [
+            ("49000000000", None, "You hold 49.00 LGO: lock less, or fund the curator's account."),
+            ("0", fee, "You hold no LGO (native): lock less, or fund the curator's account."),
+            (
+                "50040499999",
+                fee,
+                "You hold 50.04 LGO, and the fee (about 0.027 LGO) comes out of it too: lock less, or fund the curator's account.",
+            ),
+        ] {
+            let a = answer(balance, fee);
+            assert_eq!(stake(&a)["problems"][0]["message"], message);
+            assert_eq!(stake(&a)["reason"], "Needed before going on: a stake the account can pay.");
+            assert_eq!(a["plan"], Value::Null, "nothing to send");
+        }
+        // A balance that was not read stops nothing.
+        req["balance"] = Value::Null;
+        assert_eq!(stake(&build(&req, &e, &Records::default()).unwrap())["problems"], json!([]));
     }
 
     #[test]

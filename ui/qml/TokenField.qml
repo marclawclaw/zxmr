@@ -247,6 +247,13 @@ ColumnLayout {
         }
     }
 
+    // Why the details cannot be loaded yet, until the field's own message says it.
+    Reason {
+        objectName: root.objectName + "LoadReason"
+        Layout.fillWidth: true
+        visible: root.typing && !root.shows && text !== ""
+        text: root.addressId !== "" ? "" : root.address.trim() === "" ? qsTr("Paste the token's address first.") : root.typed.error
+    }
     LogosText {
         objectName: root.objectName + "Problem"
         Layout.fillWidth: true

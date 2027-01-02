@@ -27,17 +27,21 @@ Page {
     // asks it once for its pages.
     property var view: null
     readonly property alias dialog: dlg
-    // Why the account cannot act here, or "": every action is listed, greyed out
-    // for it, and the page says why once (the notice at its top, not under each button).
-    readonly property string curatorReason: market === null || canAct ? ""
+    // Why the account can send nothing here, or "": every action is listed, greyed out
+    // for it, and the page says why once (the notices at its top, not under each button).
+    readonly property string curatorReason: market === null ? ""
         : !client.configured ? qsTr("Set up the bridge first: Settings holds the bridge's program.")
-        : !client.hasRole("curator") ? client.roleReason("curator")
+        : canAct || !client.hasRole("curator") ? client.roleReason("curator", ["propose"])
         : qsTr("Only the market's curator, %1, can do this. This account is %2.").arg(client.nameOf(market.curator, market.curatorAddress)).arg(client.nameOf(client.curatorAccount))
+    // Why no change may be proposed now (the timelock holds the most it may), or "".
+    readonly property string proposeReason: curatorReason !== "" ? curatorReason : view ? view.proposeReason : ""
     // Why a market cannot be opened now, or "".
     readonly property string openReason: !client.configured ? qsTr("Set up the bridge first: Settings holds the bridge's program.")
-        : !client.hasRole("curator") ? client.roleReason("curator") : ""
+        : client.roleReason("curator", ["create_token", "open_market"])
     // The market as a page names it: "zXMR-EMB (market 1)".
     readonly property string marketName: market ? qsTr("%1 (market %2)").arg(client.symbolOf(market.id)).arg(market.id) : ""
+    // The page has actions on the market (the Dashboard has none).
+    property bool acts: true
     // This account curates no market and has not asked to look at another's (CurateView).
     property bool curatesNone: false
     // What the page says with no market.
@@ -76,6 +80,14 @@ Page {
     }
 
     // The one place the page says why its actions are greyed out.
+    LogosNotice {
+        objectName: "cannotSendNotice"
+        Layout.fillWidth: true
+        visible: page.acts && page.canAct && page.curatorReason !== ""
+        severity: LogosNotice.Warning
+        title: qsTr("Nothing can be sent now")
+        message: page.curatorReason
+    }
     LogosNotice {
         objectName: "notCuratorNotice"
         Layout.fillWidth: true

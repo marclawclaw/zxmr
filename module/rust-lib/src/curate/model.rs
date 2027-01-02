@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use monero_lightclient::wide::mul_div;
+use monero_lightclient::{attestation::StallHistory, wide::mul_div};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use zxmr_core::MarketParams;
@@ -185,6 +185,15 @@ pub struct Market {
     pub pending: BTreeMap<u64, Pending>,
     #[serde(default, deserialize_with = "u128_any")]
     pub supply: u128,
+}
+
+impl Market {
+    /// The least first-loss stake (base units) for the market's supply at the stake token's `price`, rounded as the
+    /// program does (`check_stake`). None above a `u128`.
+    pub fn stake_needed(&self, price: u128) -> Option<u128> {
+        let covered = mul_div(self.supply, u128::from(self.params.min_stake_bps), 10_000, true)?;
+        mul_div(covered, price, fmt::PICONERO, true)
+    }
 }
 
 impl Market {
@@ -379,7 +388,7 @@ pub struct Records {
 
 impl Records {
     /// From `records()`'s JSON: `{ market: […], vault: […], deposit: […],
-    /// redemption: […], … }`.
+    /// redemption: […], handover: […], … }`.
     pub fn from_json(v: &Value) -> Result<Records, String> {
         fn list<T: serde::de::DeserializeOwned>(v: &Value, key: &str) -> Result<Vec<T>, String> {
             match v.get(key) {
@@ -542,6 +551,18 @@ pub struct SourceHint {
     pub challenge_window: Option<u64>,
 }
 
+/// How far an attestation has come, as the program's deadlines read it (`zxmr_core::ChainClock`), in LEZ's time units.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Clock {
+    /// The attestation program (hex).
+    #[serde(deserialize_with = "hex_lower")]
+    pub program: String,
+    /// When its last block was mined.
+    pub tip: u64,
+    /// When it caught up after falling behind.
+    pub stalls: StallHistory,
+}
+
 /// What the view adds to the records: the program's clock, names, tokens'
 /// symbols and decimals, the price feeds, and (for a market not opened yet)
 /// the attestation's facts.
@@ -568,6 +589,12 @@ pub struct Env {
     /// `testnet`, `stagenet`, `mainnet`).
     #[serde(default)]
     pub network: String,
+    /// The attestation this node relays for, if it was read.
+    #[serde(default)]
+    pub attestation: Option<Clock>,
+    /// The LEZ fee (base units of LGO) of the send asked about, if it was read.
+    #[serde(default, deserialize_with = "opt_u128")]
+    pub fee: Option<u128>,
 }
 
 impl Env {
@@ -625,6 +652,11 @@ impl Env {
         let spec = &market.collaterals.get(index)?.spec;
         let f = self.feed_at(&spec.feed, Some(&spec.feed_program))?;
         Some(Price { collateral_per_xmr: f.price?, updated_at: f.timestamp? })
+    }
+
+    /// How far the attestation of `market` has come, if it is the one this node reads.
+    pub fn clock_of(&self, market: &Market) -> Option<&Clock> {
+        self.attestation.as_ref().filter(|c| c.program == market.source.program)
     }
 
     pub fn token_meta(&self, token: &str) -> Option<TokenMeta> {

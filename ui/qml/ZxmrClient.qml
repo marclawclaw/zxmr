@@ -1022,7 +1022,8 @@ QtObject {
         if (had) readCurateMeta()
     }
     // The context every one of those calls takes with its question, and the time it is asked at (`now`).
-    readonly property var curateEnv: ({ names: names, meta: tokenMeta, oracle: oracle, account: curatorAccount, network: config.network || "" })
+    readonly property var curateEnv: ({ names: names, meta: tokenMeta, oracle: oracle, account: curatorAccount, network: config.network || "",
+                                       attestation: Z.attestationClock(attestation) })
 
     // A fixture's answers to curate_*: `fixture.curateCalls` holds them, made by
     // the module's own code from the fixture's records (module/rust-lib's

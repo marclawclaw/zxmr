@@ -6,10 +6,9 @@ import Logos.Controls
 
 // Curate · Operators: the market's operators in one list, grouped by where each stands (waiting for
 // the curator's approval, approval proposed, ready to execute, approved, and the rest kept short).
-// What each group holds, each row's words and times, its facts and the actions it can take NOW are
-// the module's (curate_view's `operatorList`, operators.rs): this draws them. A row lists only the
-// actions that are possible; what is not yet (an approval on the timelock) is said in its status,
-// with its time, and has no button. One action is primary, the same one everywhere. A click on a
+// What each group holds, each row's words and times, its facts and its actions are the module's
+// (curate_view's `operatorList`, operators.rs): this draws them. An action that cannot be done yet
+// is greyed out with the module's reason. One action is primary, the same one everywhere. A click on a
 // row opens its panel (its facts and its buttons); the row stays open across the page's refreshes.
 // `act(spec)` asks the page's dialog to confirm an action; nothing is sent from here.
 ColumnLayout {
@@ -142,7 +141,7 @@ ColumnLayout {
                             }
                         }
 
-                        // Its panel: what to know, and what can be done now.
+                        // Its panel: what to know, and its actions.
                         ColumnLayout {
                             id: panel
                             objectName: "operatorPanel"
@@ -194,6 +193,7 @@ ColumnLayout {
                                         objectName: "action_" + modelData
                                         text: spec ? spec.label : ""
                                         primary: spec !== null && spec.primary
+                                        reason: spec && spec.reason ? spec.reason : ""
                                         onClicked: {
                                             const a = button.spec
                                             list.act({ title: a.title, intro: a.intro, fields: [],

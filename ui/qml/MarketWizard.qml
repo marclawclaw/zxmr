@@ -49,6 +49,8 @@ LogosDialog {
     property var rowIds: []
     // Opened before the module's constants were read: the draft starts when they are.
     property bool starting: false
+    // The fee of both transactions (the token, then the market), which comes out of the same LGO as a stake in it.
+    property string fee: ""
     // The feed checks asked and not yet answered.
     property var checking: ({})
 
@@ -84,6 +86,12 @@ LogosDialog {
     readonly property string reason: stepAnswer ? stepAnswer.reason : ""
     readonly property bool canGoOn: draft !== null && stepAnswer !== null && problems.length === 0 && !ask.pending && !resolving
     readonly property string stepName: step < reviewStep ? (meta.wizardSteps || [])[step] || "" : step === reviewStep ? qsTr("Review") : qsTr("Sent")
+    // What a step asks that no longer holds on the review ("" when all does): the market's token is not made for a
+    // market the program would refuse.
+    readonly property string refusal: {
+        const s = answer && !sending ? answer.steps.find(s => s.problems.length > 0) : undefined
+        return s ? s.problems[0].message : ""
+    }
     // For tests.
     readonly property alias nextButton: next
     readonly property alias backButton: back
@@ -100,7 +108,7 @@ LogosDialog {
     function question(choice, plan) {
         return { method: "curate_wizard", args: [{
             draft: { rows: draft.rows, stakeId: draft.stakeId, att: draft.att, params: draft.params, stake: draft.stake },
-            relayed: relayed, balance: stakeBalance(), choice: choice, plan: plan }] }
+            relayed: relayed, balance: stakeBalance(), choice: choice, plan: plan }], env: fee === "" ? ({}) : ({ fee: fee }) }
     }
 
     CurateQuery {
@@ -135,6 +143,7 @@ LogosDialog {
 
     function begin() {
         client.readCurateMeta()
+        client.feeOf("open_market", market => client.feeOf("create_token", token => { wiz.fee = String(Z.num(market) + Z.num(token)) }))
         starting = true
         if (client.marketDraft || client.curateMeta) start()
         open()
@@ -247,7 +256,7 @@ LogosDialog {
         client.attestationChoice(att.program, Z.hex(att.image), null, function (err, choice) {
             if (err) { resolving = false; sendError = err; return }
             const q = question(choice, true)
-            client.call(q.method, [JSON.stringify(q.args[0]), JSON.stringify(Object.assign({ now: client.now }, client.curateEnv))], function (err2, r) {
+            client.call(q.method, [JSON.stringify(q.args[0]), JSON.stringify(Object.assign({ now: client.now }, client.curateEnv, q.env))], function (err2, r) {
                 resolving = false
                 if (err2) { sendError = err2; return }
                 frozen = r.plan
@@ -261,7 +270,7 @@ LogosDialog {
         else review()
     }
     function sendNow() {
-        if (sending || !frozen || frozen.error !== undefined) return
+        if (sending || !frozen || frozen.error !== undefined || summaryView.blocked !== "") return
         sending = true
         sendError = ""
         client.sendPlan(frozen, function (err, note) {
@@ -821,6 +830,7 @@ LogosDialog {
             client: wiz.client
             plan: wiz.frozen
             confirming: wiz.step === wiz.reviewStep
+            refusal: wiz.refusal
             sendError: wiz.step >= wiz.reviewStep ? wiz.sendError : ""
             sentNote: wiz.step === wiz.reviewStep + 1 ? wiz.sentNote : ""
         }
@@ -921,7 +931,7 @@ LogosDialog {
             objectName: "wizSend"
             visible: wiz.step === wiz.reviewStep
             variant: LogosButton.Variant.Primary
-            enabled: wiz.frozen !== null && wiz.frozen.error === undefined && !wiz.sending
+            enabled: wiz.frozen !== null && wiz.frozen.error === undefined && summaryView.blocked === "" && !wiz.sending
             text: wiz.sending ? qsTr("Opening…") : qsTr("Open a market")
             onClicked: wiz.sendNow()
         },

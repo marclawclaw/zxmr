@@ -23,6 +23,7 @@ CuratePage {
     // Only a tone that needs a look is coloured: a healthy row is plain text.
     function attention(tone) { return tone === "bad" || tone === "wait" ? tone : "" }
 
+    acts: false
     title: qsTr("Dashboard")
     subtitle: market ? qsTr("%1: what is issued and backing it, the first-loss stake, the fees it has paid, and what happened lately.").arg(marketName)
                      : qsTr("Markets this account curates.")

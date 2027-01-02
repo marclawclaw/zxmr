@@ -21,9 +21,11 @@ use super::fmt;
 use super::model::{Env, Market, Records, TokenMeta, Vault};
 use super::params;
 use super::{refuse, refuse_field, Plan, Planned, Refusal, Section};
+use crate::spending::{kept_for, lgo};
 
 /// `action` is one of `param { key, text }`, `approve { operator }`,
-/// `remove { operator }`, `add_stake { amount }`,
+/// `remove { operator }`, `add_stake { amount, held? }` (`held`: what the account holds of the stake's token, in
+/// base units, when it was read),
 /// `unstake { amount }`, `retire { index }`, `list { token, feed, secure,
 /// liquidation, minimum }`, `minimum { index, amount }`, `feed { index, feed }`,
 /// `cancel { id }`, `execute { id }`,
@@ -36,11 +38,9 @@ pub fn build(records: &Records, action: &str, market: u64, args: &Value, env: &E
     // cancelling one makes room. The program refuses the next with `TooManyChanges`: say so before it is signed.
     if plan.mode == "timelock" {
         if let Some(m) = records.market(market) {
-            let waiting = m.pending.len();
-            if waiting >= zxmr_core::MAX_PENDING_CHANGES {
-                return Err(refuse(format!(
-                    "This market already has {waiting} changes waiting on the timelock, the most it may have. Wait until one is executed, or cancel one: none expires."
-                )));
+            let full = changes::full_reason(m);
+            if !full.is_empty() {
+                return Err(refuse(full));
             }
         }
     }
@@ -59,7 +59,7 @@ fn build_plan(records: &Records, action: &str, market: u64, args: &Value, env: &
             let vault = records.vault_of(m.id, &op);
             remove(m, &text("operator"), vault, env)
         }
-        "add_stake" => add_stake(m, &text("amount"), env),
+        "add_stake" => add_stake(m, &text("amount"), text("held").parse().ok(), env),
         "unstake" => unstake(m, &text("amount"), env),
         "retire" => retire(m, arg_number(args, "index"), env),
         "list" => list(m, &text("token"), &text("feed"), &text("secure"), &text("liquidation"), &text("minimum"), env),
@@ -351,13 +351,39 @@ fn remove(m: &Market, operator: &str, vault: Option<&Vault>, env: &Env) -> Plann
 
 // ── The first-loss stake ────────────────────────────────────────────────
 
+/// Why an account that holds `held` of `token` cannot lock `amount` of it, or none (also while `held` was not read).
+/// LEZ's fee (`env.fee`) comes out of the same LGO.
+pub fn short_of(token: &str, amount: u128, held: Option<u128>, env: &Env) -> Option<String> {
+    let held = held?;
+    let fee = env.fee.filter(|_| fmt::hex(token) == fmt::NATIVE_TOKEN).unwrap_or(0);
+    if amount <= held.saturating_sub(kept_for(fee)) {
+        return None;
+    }
+    let holds = match held {
+        0 => format!("You hold no {}", env.token_label(token)),
+        _ => format!("You hold {}", fmt::units(held, env.token_meta(token).as_ref())),
+    };
+    Some(if amount > held {
+        format!("{holds}: lock less, or fund the curator's account.")
+    } else {
+        format!(
+            "{holds}, and the fee (about {}) comes out of it too: lock less, or fund the curator's account.",
+            lgo(fee, 2)
+        )
+    })
+}
+
 /// Add to the first-loss stake, at once (anyone may; the curator's account
 /// here), in the stake token's units.
-fn add_stake(m: &Market, text: &str, env: &Env) -> Planned {
+fn add_stake(m: &Market, text: &str, held: Option<u128>, env: &Env) -> Planned {
     let meta = env.stake_meta(m);
     let Some(amount) = parse_units(text, meta.as_ref()).filter(|&a| a > 0) else {
         return Err(refuse(units_error(meta.as_ref(), "An amount of", "A whole number of units above zero.")));
     };
+    let token = m.collaterals.get(m.stake_index).map_or("", |c| c.spec.token.as_str());
+    if let Some(short) = short_of(token, amount, held, env) {
+        return Err(refuse_field("amount", short));
+    }
     let ix = Instruction::AddStake { market: m.id, amount };
     Ok(Plan::now(
         &ix,
@@ -611,10 +637,9 @@ fn execute(m: &Market, id: Option<u64>, env: &Env) -> Planned {
     let Some(c) = id.and_then(|id| changes::pending(m, env.now).into_iter().find(|p| p.id == id)) else {
         return Err(refuse("No such change."));
     };
-    match c.state {
-        State::Waiting => return Err(refuse(format!("Not due until {}.", fmt::when_text(c.executable_at)))),
-        State::Stale => return Err(refuse(super::view::STALE_REASON)),
-        State::Due => {}
+    let why = super::view::execute_reason(m, &c, env);
+    if !why.is_empty() {
+        return Err(refuse(why));
     }
     let mut caveats = vec![];
     match c.kind() {
@@ -1209,7 +1234,10 @@ mod tests {
         assert_eq!(p.instruction, r#"{"op":"execute","market":1,"change":24}"#);
         assert_eq!(p.mode, "now");
         assert!(p.summary.starts_with("Execute change #24: Point LGO (native) at the price feed BeAYLy…FJ6E"));
-        assert_eq!(err("execute", json!({ "id": 23 })), "Not due until 2026-12-14 10:00 UTC.");
+        assert_eq!(
+            err("execute", json!({ "id": 23 })),
+            "Not due yet: it can be executed in 2 days (2026-12-14 10:00 UTC)."
+        );
         // Ids may be written as text.
         assert_eq!(ok("execute", json!({ "id": "24" })).instruction, p.instruction);
         // A change does not expire: long after it is due, it is still executed (and may be cancelled).
@@ -1303,11 +1331,14 @@ mod tests {
             id += 1;
         }
         let env = env_of(&f);
+        let full = "16 changes are waiting on the timelock, the most a market may have. Execute or cancel one first.";
         let e = plan_in(&f, &env, "param", json!({ "key": "curator_fee_bps", "text": "0.3" })).unwrap_err().error;
-        assert!(
-            e.starts_with("This market already has 16 changes waiting on the timelock, the most it may have."),
-            "{e}"
-        );
+        assert_eq!(e, full);
+        // The pages grey out what proposes for it; what applies at once is still possible.
+        let view = crate::curate::view(&records_of(&f), 1, &env).unwrap();
+        assert_eq!(view["proposeReason"], full);
+        assert!(plan_in(&f, &env, "param", json!({ "key": "min_stake_bps", "text": "12" })).is_ok());
+        assert_eq!(crate::curate::view(&records_of(&fixture()), 1, &env).unwrap()["proposeReason"], "");
     }
 
     #[test]
@@ -1348,6 +1379,19 @@ mod tests {
         assert_eq!(err("add_stake", json!({ "amount": "1.0000001" })), "An amount of USDL above zero.");
         assert_eq!(err("add_stake", json!({ "amount": "0" })), "An amount of USDL above zero.");
         assert_eq!(err("add_stake", json!({ "amount": "" })), "An amount of USDL above zero.");
+        // Not above what the account holds, when that was read; another token's balance does not pay the LEZ fee.
+        let f = fixture();
+        let mut env = env_of(&f);
+        env.fee = Some(27_000_000);
+        let held = |amount: &str, held: &str| {
+            plan_in(&f, &env, "add_stake", json!({ "amount": amount, "held": held })).map_err(|e| e.error)
+        };
+        assert!(held("1250", "1250000000").is_ok());
+        assert_eq!(
+            held("1251", "1250000000").unwrap_err(),
+            "You hold 1,250 USDL: lock less, or fund the curator's account."
+        );
+        assert_eq!(held("1", "0").unwrap_err(), "You hold no USDL: lock less, or fund the curator's account.");
         let un = ok("unstake", json!({ "amount": "100" }));
         assert_eq!(un.mode, "timelock");
         assert_eq!(ix(&un), Instruction::Propose { market: 1, change: CoreChange::Unstake { amount: 100_000_000 } });
@@ -1595,7 +1639,7 @@ mod tests {
         // A healthy vault: not under-collateralised, so neither flag nor liquidation.
         let why = err("flag", json!({ "vault": 4 }));
         assert!(why.starts_with("Not under-collateralised: its ratio is 176%"), "{why}");
-        assert_eq!(err("liquidate", json!({ "vault": "4" })), why);
+        assert!(err("liquidate", json!({ "vault": "4" })).starts_with("Not flagged yet: flag it first."));
         assert_eq!(
             err("liquidate_exited", json!({ "vault": 4 })),
             "The vault is not leaving or removed: it has no exit deadline."
@@ -1625,10 +1669,11 @@ mod tests {
         let mut stale = env.clone();
         stale.now = now + 11 * 3_600_000;
         let why = plan_in(&f, &stale, "flag", json!({ "vault": 4 })).unwrap_err().error;
-        assert!(why.starts_with("The price is") && why.contains("flagging waits for a new price"), "{why}");
+        assert!(why.starts_with("The price of USDL is") && why.contains("flagging waits for a new price"), "{why}");
         // A leaving vault, past its deadline.
         let mut late = env.clone();
         late.now = now + 10 * 86_400_000;
+        late.oracle.as_mut().unwrap().feeds.iter_mut().for_each(|f| f.timestamp = Some(late.now));
         let g = fixture();
         let p = plan_in(&g, &late, "liquidate_exited", json!({ "vault": 12 })).unwrap();
         assert_eq!(ix(&p), Instruction::LiquidateExited { vault: 12 });
@@ -1638,13 +1683,13 @@ mod tests {
         // Settling an announced vault is sent as the curator's account ("as"), which `submit` reads.
         let mut h = fixture();
         vault_mut(&mut h, 12)["exit"]["settling"] = (now - 86_400_000).into();
-        let mut priced = late.clone();
-        priced.oracle.as_mut().unwrap().feeds.iter_mut().for_each(|f| f.timestamp = Some(priced.now));
-        let p = plan_in(&h, &priced, "settle_exit", json!({ "vault": 12 })).unwrap();
+        let p = plan_in(&h, &late, "settle_exit", json!({ "vault": 12 })).unwrap();
         let sent: serde_json::Value = serde_json::from_str(&p.instruction).unwrap();
         assert_eq!(sent, json!({ "op": "settle_exit", "vault": 12, "as": "curator" }));
         assert_eq!(p.title, "Settle a vault");
         assert!(p.caveats.iter().any(|c| c.contains("LEZ fee")));
+        // (no price since the announcement)
+        late.oracle.as_mut().unwrap().feeds.iter_mut().for_each(|f| f.timestamp = Some(now - 86_400_000));
         let early = plan_in(&h, &late, "settle_exit", json!({ "vault": 12 })).unwrap_err().error;
         assert!(early.starts_with("Not yet") || early.contains("older"), "{early}");
         assert!(plan_in(&fixture(), &late, "settle_exit", json!({ "vault": 12 })).is_err());
