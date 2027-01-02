@@ -150,6 +150,7 @@ pub const METHODS: &[(&str, Access)] = &[
     // The accounts of the roles.
     ("role_accounts", Open),
     ("unusable_accounts", Open),
+    ("able_roles", Open),
     ("account_change", Open),
     ("choose_account", Person),
 ];

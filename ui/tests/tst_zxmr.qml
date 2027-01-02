@@ -260,6 +260,7 @@ Item {
     Component { id: clientComponent; ZxmrClient {} }
     Component { id: mainComponent; Main {} }
     Component { id: tokensPageComponent; TokensPage {} }
+    Component { id: confirmButtonComponent; ConfirmButton { objectName: "send"; text: "Send" } }
     Component { id: curateQueryComponent; CurateQuery {} }
     Component { id: operateQueryComponent; OperateQuery {} }
     Component { id: tokenFieldComponent; TokenField { width: 600 } }
@@ -267,6 +268,41 @@ Item {
     TestCase {
         name: "ZxmrClient"
         when: windowShown
+
+        // What stops every send of a role greys its buttons out, before what the button's own page says.
+        function test_a_roles_button_says_what_stops_its_sends_data() {
+            const cannot = "Your LEZ wallet can't sign as this account. Select another (top of this page)."
+            const fund = "Your account has no LGO; this costs about 0.0029 LGO in fees. Fund it first."
+            return [
+                { tag: "nothing", why: "" },
+                { tag: "its own reason", own: "Enter an amount.", why: "Enter an amount." },
+                { tag: "locked", own: "Enter an amount.", locked: true, why: "Unlock your LEZ wallet in the LEZ App first (top of this page)." },
+                { tag: "no account", none: true, why: "Select the depositor's account first: at the top of this page." },
+                { tag: "cannot sign", able: { reason: cannot, short: {} }, why: cannot },
+                { tag: "no LGO for this fee", able: { reason: "", short: { request_deposit: fund } }, why: fund },
+                { tag: "no LGO for another fee", able: { reason: "", short: { prove_deposit: fund } }, why: "" },
+                { tag: "said of the account before", able: { account: "ab".repeat(32), reason: cannot, short: {} }, why: "" },
+                { tag: "the program failed", program: { ok: false, reason: "wrong_image_id" },
+                  why: "zXMR can't send right now: the bridge program failed its check. Choose another in Settings." },
+                { tag: "the settings", problem: "The settings could not be read.", why: "The settings could not be read." }
+            ]
+        }
+        function test_a_roles_button_says_what_stops_its_sends(d) {
+            const f = top.loadFixture()
+            if (d.none) top.asAll(f, "")
+            if (d.able) f.calls.able_roles = { user: Object.assign({ account: f.calls.get_config.account }, d.able) }
+            if (d.program) f.calls.verification.program = d.program
+            if (d.problem) f.calls.verification.config = { ok: false, problem: d.problem }
+            const c = createTemporaryObject(clientComponent, top, { fixture: f })
+            c.refresh()
+            tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
+            if (d.able) tryVerify(() => c.able.user !== undefined, 2000)
+            if (d.locked) c.setup = "wallet_closed"
+            const b = createTemporaryObject(confirmButtonComponent, top, { client: c, role: "user", reason: d.own || "", spend: [{ spend: "request_deposit" }] })
+            compare(b.why, d.why)
+            compare(top.findIn(b, "sendAsk").enabled, d.why === "")
+            compare(top.findIn(b, "sendReason").visible, d.why !== "")
+        }
 
         function test_refresh_reads_every_record() {
             const c = createTemporaryObject(clientComponent, top, { fixture: top.loadFixture() })
@@ -296,7 +332,7 @@ Item {
             compare(calls.slice(7, 12).sort(), ["oracle_status", "token 1 ", "token 5 ", "token 6 ", "token 8 "])
             // Then each listed collateral as the operator's account holds it (named, not left to the default), and
             // the reserve wallet's access, which an account without a vault reads after its load.
-            compare(calls.slice(12).sort(), ["collateral 1 0 %1", "collateral 1 1 %1", "collateral 5 0 %1",
+            compare(calls.slice(12).sort(), ["able_roles", "collateral 1 0 %1", "collateral 1 1 %1", "collateral 5 0 %1",
                                              "collateral 6 0 %1", "collateral 8 0 %1", "wallet_automation"].map(s => s.replace("%1", "%2")).map(s => s.replace("%2", "2744ccd10c7533bd736ad890f9dd5cab2adb27b07d500b9493f29cdc420cb2e0")))
             compare(c.attestationProgram, "813a89a296973e35545cfa74fe3efd172a7d19443c97c625d699e9737229b0a2")
             compare(c.attestation.chain.tip.height, 3412086)

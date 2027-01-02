@@ -1395,6 +1395,7 @@ void ZxmrUiBackend::callModule(QString callId, QString module, QString method, Q
         if (method == QStringLiteral("address_of")) return z.address_ofAsyncResult(text(0), text(1), done, timeout);
         // The account of each role (relay_logic.cpp, roleCalls).
         if (method == QStringLiteral("role_accounts")) return z.role_accountsAsyncResult(done, timeout);
+        if (method == QStringLiteral("able_roles")) return z.able_rolesAsyncResult(done, timeout);
         if (method == QStringLiteral("account_change")) return z.account_changeAsyncResult(text(0), text(1), done, timeout);
         if (method == QStringLiteral("choose_account")) return z.choose_accountAsyncResult(text(0), text(1), text(2), done, timeout);
         // The operator's logic (relay_logic.cpp, operateCalls).

@@ -193,6 +193,7 @@ QList<Method> roleCalls()
     using A = Arg;
     return {
         {kZxmr, QStringLiteral("role_accounts"), {}},
+        {kZxmr, QStringLiteral("able_roles"), {}},
         {kZxmr, QStringLiteral("account_change"), {A::Text, A::Text}},
         // The third: the person saw what the change leaves behind (account_change's warnings) and chose to go on.
         {kZxmr, QStringLiteral("choose_account"), {A::Text, A::Text, A::Text}},

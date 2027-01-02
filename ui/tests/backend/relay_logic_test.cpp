@@ -309,6 +309,7 @@ private slots:
     void the_accounts_of_the_roles_are_allowed() {
         const QString account = QStringLiteral("ab").repeated(32);
         QVERIFY(read(kZxmr, QStringLiteral("role_accounts"), QStringLiteral("[]")).error.isEmpty());
+        QVERIFY(read(kZxmr, QStringLiteral("able_roles"), QStringLiteral("[]")).error.isEmpty());
         const Call c = read(kZxmr, QStringLiteral("account_change"), QStringLiteral("[\"curator\", \"%1\"]").arg(account));
         QVERIFY2(c.error.isEmpty(), qPrintable(c.error));
         QCOMPARE(c.args.size(), 2);

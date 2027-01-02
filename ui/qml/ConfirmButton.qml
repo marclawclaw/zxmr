@@ -21,6 +21,8 @@ ColumnLayout {
     // estimated fee is said under `detail`. Needs `client`.
     property var spend: []
     property ZxmrClient client: null
+    // The role it is sent as: what stops every send of the role (ZxmrClient.roleReason) then greys it out too. Needs `client`.
+    property string role: ""
     // Why it cannot be done now; "" when it can.
     property string reason: ""
     // The link that fixes it, and the group's reason (see ActionButton).
@@ -31,7 +33,9 @@ ColumnLayout {
     // Set by an ActionRow: the width of the row, which what it will do wraps to (elsewhere a layout sets the width).
     property real holdWidth: 0
     property bool asking: false
-    readonly property string why: reason !== "" ? reason : sharedReason
+    readonly property string roleReason: client && role !== "" ? client.roleReason(role, spend.map(s => s.spend)) : ""
+    readonly property string ownReason: roleReason !== "" ? roleReason : reason
+    readonly property string why: ownReason !== "" ? ownReason : sharedReason
     readonly property bool possible: why === ""
 
     signal confirmed()
@@ -90,9 +94,10 @@ ColumnLayout {
         objectName: root.objectName + "Reason"
         Layout.fillWidth: true
         Layout.maximumWidth: 360
-        visible: root.reason !== ""
-        text: root.reason
-        linkText: root.linkText
+        // Not under a button whose row has said it already.
+        visible: root.ownReason !== "" && root.ownReason !== root.sharedReason
+        text: root.ownReason
+        linkText: root.roleReason === "" ? root.linkText : ""
         onLinked: root.linked()
     }
 }

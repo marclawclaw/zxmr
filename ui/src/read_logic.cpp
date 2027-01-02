@@ -61,6 +61,7 @@ Step describe(const QString &module, const QString &method)
         {"zxmr_module", "use_view", "use", "the liquidated vaults you can redeem from"},
         {"zxmr_module", "overview", "overview", "the overview of every market"},
         {"zxmr_module", "role_accounts", "roles", "the account of each role"},
+        {"zxmr_module", "able_roles", "able", "what each account can send"},
         {"zxmr_module", "account_change", "roles", "what changing an account does"},
         {"zxmr_module", "token_info", "token_info", "the token on LEZ"},
         {"monero_attestation_module", "get_config", "attestation_config", "the attestation's settings"},

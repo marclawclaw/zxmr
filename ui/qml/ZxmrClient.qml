@@ -234,9 +234,27 @@ QtObject {
         return role === "curator" ? qsTr("curator") : role === "operator" ? qsTr("operator") : role === "oracle" ? qsTr("oracle")
              : role === "relayer" ? qsTr("relayer") : qsTr("depositor")
     }
-    // Why `role`'s actions are greyed for want of an account, or "".
-    function roleReason(role) {
-        return hasRole(role) ? "" : qsTr("Select the %1's account first: at the top of this page.").arg(roleName(role))
+    // What would refuse each role's sends, by role (zxmr_module's `able_roles`, able.rs): the wallet cannot sign as
+    // the account, or it holds too little for a fee. Empty until read, which stops nothing.
+    property var able: ({})
+    function readAble() {
+        if (setup === "wallet_closed") return
+        call("able_roles", [], function (err, a) { if (!err && a) client.able = a })
+    }
+    // Why `role` can send nothing now, or "": the first of what every one of its actions needs. `spends` (names of
+    // spending.rs) are what the action sends: the account has to hold their fee.
+    function roleReason(role, spends) {
+        if (configProblem !== "") return configProblem
+        if (setup === "wallet_closed") return qsTr("Unlock your LEZ wallet in the LEZ App first (top of this page).")
+        if (!hasRole(role)) return qsTr("Select the %1's account first: at the top of this page.").arg(roleName(role))
+        const check = role === "relayer" ? attestationCheck : verification ? verification.program : null
+        if (check && check.ok === false)
+            return role === "relayer" ? qsTr("The attestation program failed its check, so nothing is sent to it. Choose another in Settings.")
+                                      : qsTr("zXMR can't send right now: the bridge program failed its check. Choose another in Settings.")
+        const a = able[role]
+        // An answer about the account before this one says nothing of this one.
+        if (!a || !Z.sameAccount(a.account, roleAccount(role))) return ""
+        return a.reason || (spends || []).map(s => a.short[s] || "").find(t => t !== "") || ""
     }
     function readRoles(then) {
         call("role_accounts", [], function (err, r) {
@@ -1182,6 +1200,7 @@ QtObject {
         if (minGapMs && started - balancesStartedAt < minGapMs) return
         balancesReading = true
         balancesStartedAt = started
+        readAble()
         const life = client.life
         const end = function () { if (life.alive) client.balancesReading = false }
         readStanding(function () {
@@ -1494,6 +1513,7 @@ QtObject {
         client.refreshedAt = Date.now()
         if (!fixtureMode) client.now = Date.now()
         readAccountLabels()
+        if (configured) readAble()
         if (refreshAgain) {
             client.refreshAgain = false
             refresh()

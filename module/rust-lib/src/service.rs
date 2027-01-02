@@ -1430,6 +1430,30 @@ impl<B: Backends> Service<B> {
         reply(roles::read_choice(&account).and_then(|(account, _)| self.change_for(&role, &account)))
     }
 
+    /// What would refuse the sends of each role with an account ([`crate::able::view`]).
+    pub fn able_roles(&self) -> String {
+        let config = self.config();
+        let mut roles: Vec<(&str, String)> = Role::ALL.iter().map(|r| (r.name(), config.account_hex(*r))).collect();
+        // Another module's: without its answer the other roles are still said.
+        if let Ok(attestation) = self.attestation_read("get_config", json!([])) {
+            roles.push(("relayer", attestation["account"].as_str().unwrap_or_default().to_owned()));
+        }
+        let lez = self.lez_for(None, &Progress::none());
+        let fees = lez.fee_state().ok();
+        // One account may act in several roles: it is read once.
+        let mut read = BTreeMap::new();
+        let mut out = serde_json::Map::new();
+        for (role, account) in roles.into_iter().filter(|(_, a)| !roles::is_none(a)) {
+            let said = read.entry(account).or_insert_with_key(|a| {
+                let signs = crate::hash(a).and_then(|id| signer::unusable(&lez, &config.program_id, &id));
+                // Not read is not refused: the send asks again.
+                crate::able::view(a, !matches!(signs, Ok(Some(_))), lez.native_balance(a).ok(), fees.as_ref())
+            });
+            out.insert(role.to_owned(), said.clone());
+        }
+        ok(Value::Object(out))
+    }
+
     /// Which of `accounts_json` (a JSON array of ids, hex) no role can act as: `{ "<id>": why }`, the others not in it.
     /// For a list to choose from; `account_change` refuses them whatever was listed.
     pub fn unusable_accounts(&self, accounts_json: String) -> String {
@@ -3277,6 +3301,23 @@ mod tests {
         for account in [C, 0x77] {
             assert_eq!(parsed(&svc.account_change("oracle".into(), who(account)))["result"]["ok"], true);
         }
+    }
+
+    #[test]
+    fn each_role_with_an_account_says_what_would_refuse_its_sends() {
+        let (svc, world) = setup();
+        *locked(&world.fees) = r#"{"base_fee_exec":"8","base_fee_stor":"8"}"#.to_owned();
+        locked(&world.att).insert("get_config".into(), json!({ "account": who(B) }));
+        locked(&world.keyless).push(who(B));
+        let said = parsed(&svc.able_roles())["result"].clone();
+        assert_eq!(said.as_object().unwrap().len(), 5, "{said}");
+        assert_eq!((&said["user"]["account"], &said["user"]["reason"]), (&json!(who(A)), &json!("")));
+        // The mock's accounts hold 0.001 LGO.
+        assert!(said["user"]["short"]["request_deposit"].as_str().unwrap().contains("Fund it first"), "{said}");
+        assert_eq!(said["relayer"]["reason"], crate::able::CANNOT_SIGN);
+        // No fee read: no balance is called short.
+        locked(&world.fees).clear();
+        assert_eq!(parsed(&svc.able_roles())["result"]["user"]["short"], json!({}));
     }
 
     #[test]

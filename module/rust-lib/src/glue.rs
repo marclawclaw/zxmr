@@ -415,7 +415,10 @@ pub trait ZxmrModule: Send + Sync + 'static {
     /// through its `configure`, the rest of its config kept.
     /// `unusable_accounts(accounts_json)` says which of a JSON array of ids (hex)
     /// cannot sign as any role, `{ "<id>": why }`, for a list to choose from.
+    /// `able_roles()` says of each role with an account what would refuse its sends: `{ "<role>": { account,
+    /// reason, short: { "<spend>": why } } }` (`able.rs`), the relayer's too.
     fn role_accounts(&self) -> String;
+    fn able_roles(&self) -> String;
     fn unusable_accounts(&self, accounts_json: String) -> String;
     fn account_change(&self, role: String, account: String) -> String;
     fn choose_account(&self, role: String, account: String, shown: String) -> String;
@@ -1325,6 +1328,11 @@ impl ZxmrModule for ZxmrModuleImpl {
     fn role_accounts(&self) -> String {
         gate!("role_accounts");
         self.svc.role_accounts()
+    }
+
+    fn able_roles(&self) -> String {
+        gate!("able_roles");
+        self.svc.able_roles()
     }
 
     fn unusable_accounts(&self, accounts_json: String) -> String {

@@ -478,6 +478,12 @@ Headers row that awaits your answer: the answer owed is the page's main
 action). `ConfirmButton` (an action with a
 second click) follows it: compact Ask, then Confirm (primary) and Cancel.
 
+**What stops a role is said once, for every button.** `ZxmrClient.roleReason(role, spends)` is why a role can
+send nothing now: the settings are unreadable, the LEZ wallet is locked, no account is selected, the program failed
+its check, the wallet cannot sign as the account, or the account holds too little for the fee. The last two come from
+`zxmr_module`'s `able_roles` (`able.rs`), read with the balances. A `ConfirmButton` with `role` set says it
+before its own `reason`; a button that opens a form asks `roleReason` itself. A page adds only its own checks.
+
 **Nothing is spent unasked.** Every click that sends a LEZ transaction asks
 first, in a `ConfirmButton` or a `LogosWarningDialog`: what is sent, from which
 account, and the fee. Cancel sends nothing. Name what is sent

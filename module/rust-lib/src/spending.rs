@@ -9,7 +9,7 @@
 //! `tools/demo-up.sh` devnet. A row marked `to measure` has no measurement of its own: it takes
 //! `docs/gas.md`'s estimate, or the nearest measured message's figure.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::curate::fmt::{native_meta, units};
@@ -32,7 +32,7 @@ const fn gas(exec: u64, stor: u64) -> Gas {
 }
 
 /// Something the app sends that its account pays for. The bridge's are its instructions' `op`s.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Spend {
     // The attestation. A batch of headers costs a fixed part once, and each header its own.
@@ -91,6 +91,57 @@ pub enum Spend {
 }
 
 impl Spend {
+    /// Every kind, for what an account may not afford (`able.rs`).
+    pub const ALL: &[Spend] = &[
+        Spend::SubmitHeader,
+        Spend::ClaimBatch,
+        Spend::ClaimHeader,
+        Spend::FinalizeBatch,
+        Spend::FinalizeHeader,
+        Spend::Stake,
+        Spend::Unstake,
+        Spend::Withdraw,
+        Spend::Challenge,
+        Spend::StartAttestation,
+        Spend::StartBridge,
+        Spend::CreateToken,
+        Spend::OpenMarket,
+        Spend::Propose,
+        Spend::Execute,
+        Spend::CancelChange,
+        Spend::RaiseMinStake,
+        Spend::LowerMaxPerOperator,
+        Spend::AddStake,
+        Spend::DrawStake,
+        Spend::RetireCollateral,
+        Spend::RemoveOperator,
+        Spend::FlagUndercollateralized,
+        Spend::LiquidateUndercollateralized,
+        Spend::LiquidateExited,
+        Spend::RegisterVault,
+        Spend::SetDepositTerms,
+        Spend::SetAcceptingDeposits,
+        Spend::AddCollateral,
+        Spend::WithdrawCollateral,
+        Spend::Leave,
+        Spend::CloseVault,
+        Spend::AnnounceSettlement,
+        Spend::SettleExit,
+        Spend::SweepLiquidated,
+        Spend::RequestDeposit,
+        Spend::ProveDeposit,
+        Spend::RegisterDepositKeyImage,
+        Spend::CancelDeposit,
+        Spend::ClaimDepositDefault,
+        Spend::RequestRedemption,
+        Spend::JustifySpend,
+        Spend::ClaimRedemptionDefault,
+        Spend::RedeemLiquidated,
+        Spend::FeedCreate,
+        Spend::FeedPost,
+        Spend::DeploySegment,
+    ];
+
     pub const fn gas(self) -> Gas {
         use Spend::*;
         match self {

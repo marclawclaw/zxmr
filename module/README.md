@@ -62,7 +62,8 @@ their strings on the configured network. `u64`s stay numbers.
   holdings could not be read. An account is accepted only if `lez_core` lists it among the
   wallet's own public accounts (no wallet open: refused, say so) and it can sign (`signer.rs`): a program's
   address, above all the bridge's own, and an account the wallet has no key for are refused with why.
-  `unusable_accounts(accounts_json)` says the same of a list, for the app to grey them out. The signers of
+  `unusable_accounts(accounts_json)` says the same of a list, for the app to grey them out. `able_roles()` says, for each
+  role with an account, what would refuse its sends: `{ account, reason, short: { "<spend>": why } }` (`able.rs`). The signers of
   every send are checked too, so a role left on such an account gets a sentence, not the wallet's
   `wallet FFI error 99`. When the wallet has the keys and still answers 99, the error (`unsent.rs`) names `lez_core` as the likely cause:
   Logos's 0.8.1 marks no account as signing (#46), and its version number does not tell it from the build that does. `account` is a hex id or base58

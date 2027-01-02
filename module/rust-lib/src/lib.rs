@@ -52,6 +52,7 @@ use zxmr_program_types::{
     Message, State,
 };
 
+pub mod able;
 pub mod address;
 pub mod answers;
 pub mod curate;
