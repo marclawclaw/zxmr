@@ -110,6 +110,10 @@ pub const METHODS: &[(&str, Access)] = &[
     ("list", Open),
     ("records", Open),
     ("token", Open),
+    // Sending a market's zXMR.
+    ("send_plan", Open),
+    ("send_zxmr", Person),
+    ("sends", Open),
     ("collateral", Open),
     ("token_info", Open),
     ("feed_check", Open),
@@ -243,6 +247,7 @@ mod tests {
         for m in [
             "configure",
             "submit",
+            "send_zxmr",
             "register_vault",
             "prove_deposit",
             "register_deposit_key_image",
@@ -284,7 +289,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(person.len(), 20, "a new Person method is a decision: {person:?}");
+        assert_eq!(person.len(), 21, "a new Person method is a decision: {person:?}");
     }
 
     #[test]
