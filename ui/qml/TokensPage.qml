@@ -107,7 +107,7 @@ Page {
             SendCard {
                 id: send
                 objectName: "sendCard"
-                visible: page.sending
+                open: page.sending
                 client: page.client
                 market: page.market
                 onClosed: page.sending = false

@@ -447,7 +447,11 @@ Item {
             const button = findChild(card, "sendZxmr")
             compare(button.reason, "Choose who to send it to.")
             findChild(card, "chooseRecipient").clicked()
-            tryVerify(() => card.picked !== null && card.settled, 5000)
+            // The pick counts even if it is made while another page shows.
+            page.visible = false
+            tryVerify(() => card.picked !== null, 5000)
+            page.visible = true
+            tryVerify(() => card.settled, 5000)
             verify(findChild(card, "sendRecipient").text.startsWith("Oracle · "), findChild(card, "sendRecipient").text)
             compare(button.reason, "Enter an amount of zXMR-1.")
             // Nothing acts as the account picked: no role's check, no change.

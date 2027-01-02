@@ -344,7 +344,7 @@ pub fn send<C: Chain, W: Wallet, L: Lez>(
     let (actors, message) = route.transfer(plan.amount);
     z.send(actors, &message).map_err(|why| Stopped {
         why: if creates {
-            format!("{why} The recipient's holding account was made and paid for before that.")
+            crate::unsent::adding(&why, "The recipient's holding account was made and paid for before that.")
         } else {
             why
         },

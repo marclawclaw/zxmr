@@ -12,6 +12,9 @@ Card {
 
     required property ZxmrClient client
     property var market: null
+    // Unlike `visible`, still true while another page shows: a pick can come back then.
+    property bool open: false
+    visible: open
     // The records are read again all the time, each time as new objects.
     readonly property string marketId: market ? String(market.id) : ""
 
@@ -57,7 +60,7 @@ Card {
     }
 
     onPickChanged: {
-        if (!visible || !pick || pick.state !== "ok") return
+        if (!open || !pick || pick.state !== "ok") return
         picked = { to: pick.account, label: pick.label || "" }
         toField.text = ""
         // Not within the change that brought the pick.
