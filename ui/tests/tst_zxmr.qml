@@ -2593,6 +2593,8 @@ Item {
             view.show("overview")
             const chart = findChild(view, "supplyChart")
             tryVerify(() => chart.visible && chart.plot.width > 0, 2000)
+            // It has a width before the page is laid out, and would move under the pointer.
+            verify(waitForPolish(top.Window.window, 2000))
             const ends = chart.ends.map(e => e.y)
             verify(ends[1] - ends[0] >= Theme.typography.secondaryText && ends[2] - ends[1] >= Theme.typography.secondaryText, ends)
             // The point under the pointer says what it was, and every total after it.
@@ -2619,6 +2621,36 @@ Item {
             verify(!findChild(rows, "vaultBar48"))
             findChild(view, "vaultRowsAll").activated("")
             tryVerify(() => findChild(rows, "vaultBar48") !== null, 1000)
+        }
+
+        // The page moves under a resting pointer: the arrows' point stays, until the pointer itself moves.
+        function test_overview_chart_keeps_the_arrows_point() {
+            const view = loaded(top.loadFixture(), 390)
+            view.show("overview")
+            const chart = findChild(view, "supplyChart")
+            tryVerify(() => chart.visible && chart.plot.width > 0, 2000)
+            verify(waitForPolish(top.Window.window, 2000))
+            const plot = findChild(chart, "chartPlot"), hover = findChild(chart, "chartHover")
+            const flick = findChild(view, "overviewPage").flickable.contentItem
+            mouseMove(plot, plot.xOf(14) + 1, 20)
+            compare(chart.shown, 14)
+            plot.forceActiveFocus()
+            keyClick(Qt.Key_Left)
+            compare(chart.shown, 13)
+            // A little, the pointer still over the chart; then away from it, and back under it.
+            const y = hover.mouseY
+            flick.contentY += 5
+            tryVerify(() => hover.mouseY !== y, 1000)
+            compare(chart.shown, 13)
+            flick.contentY += 300
+            tryVerify(() => !hover.containsMouse, 1000)
+            compare(chart.shown, 13)
+            flick.contentY -= 300
+            tryVerify(() => hover.containsMouse, 1000)
+            wait(50)
+            compare(chart.shown, 13)
+            mouseMove(plot, plot.xOf(20) + 1, 20)
+            compare(chart.shown, 20)
         }
 
         // LEZ is read through its wallet: locked, the page says so, on opening and in place of what it showed.
