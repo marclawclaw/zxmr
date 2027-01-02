@@ -4755,12 +4755,12 @@ Item {
             const f = top.loadFixture()
             top.asAll(f, f.personas.feed)
             f.calls.oracle_status.feeds[0].error = { message: "no gas", failures: 2, at: f.now, retryInMs: 60000,
-                                                     text: "The last 2 posts of this feed failed: no gas Trying again by 14:05 UTC." }
+                                                     text: "The last 2 posts of this feed failed: no gas Trying again after 14:05 UTC." }
             const view = loaded(f)
             view.show("oracle")
             const err = findChild(view, "oracleFeedError0")
             tryVerify(() => err && err.visible, 3000)
-            compare(err.text, "The last 2 posts of this feed failed: no gas Trying again by 14:05 UTC.")
+            compare(err.text, "The last 2 posts of this feed failed: no gas Trying again after 14:05 UTC.")
             const other = findChild(view, "oracleFeedError1")
             verify(other && !other.visible)
         }
