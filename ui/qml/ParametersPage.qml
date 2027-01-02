@@ -94,9 +94,9 @@ Page {
                 LogosTextField { id: bondField; objectName: "paramBondField"; Layout.fillWidth: true }
                 LogosText {
                     Layout.fillWidth: true
-                    text: page.termsProblem !== "" ? page.termsProblem
-                          : page.market ? qsTr("The bond covers your fee and the curator's %1, and is at most %2.").arg(Z.bps(page.market.params.curator_fee_bps)).arg(Z.bps(page.market.params.max_bond_bps)) : ""
-                    color: page.termsProblem !== "" ? Theme.palette.error : Theme.palette.textSecondary
+                    // What is wrong with them is said under the button, which it greys.
+                    text: page.market ? qsTr("The bond covers your fee and the curator's %1, and is at most %2.").arg(Z.bps(page.market.params.curator_fee_bps)).arg(Z.bps(page.market.params.max_bond_bps)) : ""
+                    color: Theme.palette.textSecondary
                     font.pixelSize: Theme.typography.secondaryText
                     wrapMode: Text.Wrap
                 }

@@ -152,12 +152,12 @@ Page {
                 title: qsTr("Reserve")
                 Field { label: qsTr("Address"); labelWidth: 160; mono: true; copyable: true; value: Z.short(page.reserveAddress, 8); copyValue: page.reserveAddress }
                 Field { objectName: "reserveRegistered"; label: qsTr("Counted by the bridge"); labelWidth: 160
-                        value: page.vault ? qsTr("%1 in %2 outputs").arg(Z.xmrAmount(page.vault.held, 4)).arg(page.vault.live_outputs.length) : "" }
+                        value: page.vault ? qsTr("%1 in %2").arg(Z.xmrAmount(page.vault.held, 4)).arg(Z.outputsText(page.vault.live_outputs.length)) : "" }
                 Field {
                     objectName: "reserveReported"
                     label: qsTr("Reported by the wallet"); labelWidth: 160
                     value: page.balance && page.balance.state === "ok" && page.balance.wallet === page.reserveWallet
-                           ? qsTr("%1 XMR (%2 spendable) in %3").arg(page.balance.balanceXmr).arg(page.balance.unlockedXmr).arg(page.balance.wallet)
+                           ? qsTr("%1 XMR (%2 spendable) in %3").arg(Z.trimZeros(page.balance.balanceXmr)).arg(Z.trimZeros(page.balance.unlockedXmr)).arg(page.balance.wallet)
                            : page.reserveWallet === "" ? qsTr("not known: the wallet app's wallet for this reserve is not found")
                            : page.balance && page.balance.wallet === page.reserveWallet && page.balance.error ? qsTr("not read: %1").arg(page.balance.error)
                            : qsTr("not read yet")

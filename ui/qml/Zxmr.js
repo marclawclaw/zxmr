@@ -619,9 +619,12 @@ function percentToBps(text) {
 // operator's fee and the curator's, and is at most the market's limit. "" if
 // they are.
 function termsProblem(bondBps, feeBps, market) {
-    if (bondBps === null || feeBps === null) return "Give the bond and the fee as percentages, with at most two decimals."
+    if (bondBps === null || feeBps === null) return "Give the bond and the fee as percentages, with at most two decimals after a point, as in 0.25."
     var p = market.params
     if (bondBps > num(p.max_bond_bps)) return "The bond is at most " + bps(p.max_bond_bps) + " in this market."
+    if (feeBps + num(p.curator_fee_bps) > num(p.max_bond_bps))
+        return "The fee is at most " + bps(Math.max(0, num(p.max_bond_bps) - num(p.curator_fee_bps))) + ": with the curator's "
+             + bps(p.curator_fee_bps) + " it comes out of the bond, which is at most " + bps(p.max_bond_bps) + " in this market."
     if (feeBps + num(p.curator_fee_bps) > bondBps)
         return "The bond must cover your fee and the curator's " + bps(p.curator_fee_bps) + ": at least " + bps(feeBps + num(p.curator_fee_bps)) + "."
     return ""
@@ -936,12 +939,19 @@ function parseAddress(s, network) {
 function shortOfXmr(err, amount, wallet) {
     var m = /not enough money to transfer, (overall balance|available) only ([0-9.]+)/.exec(String(err || ""))
     if (!m) return ""
-    var held = m[2].replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "") + " XMR"
+    var held = trimZeros(m[2]) + " XMR"
     return m[1] === "available"
         ? wallet + " can spend " + held + " now, less than " + amount + " and the network fee. What it just received, its change included, waits for 10 Monero blocks (about 20 min)"
         : wallet + " holds " + held + ", less than " + amount + " and the network fee. Send it the missing XMR first"
 }
 
+// "0.398189200000" as "0.3981892": a wallet's own twelve decimals.
+function trimZeros(text) {
+    var t = String(text)
+    return t.indexOf(".") < 0 ? t : t.replace(/0+$/, "").replace(/\.$/, "")
+}
+
+function outputsText(n) { return n === 1 ? "1 output" : count(n) + " outputs" }
 function vaultsText(n) { return n === 1 ? "1 vault" : count(n) + " vaults" }
 
 function vaultsOf(marketId, vaults) {

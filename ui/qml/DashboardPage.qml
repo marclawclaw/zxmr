@@ -182,7 +182,7 @@ Item {
                             value: Z.short(full, 8)
                             copyValue: full }
                     Field { label: qsTr("Reserve holds"); labelWidth: 120
-                            value: qsTr("%1, counted by the bridge in %2 outputs").arg(Z.xmrAmount(modelData.held, 4)).arg(modelData.live_outputs.length) }
+                            value: qsTr("%1, counted by the bridge in %2").arg(Z.xmrAmount(modelData.held, 4)).arg(Z.outputsText(modelData.live_outputs.length)) }
                     Field { objectName: "vaultTerms" + modelData.id; label: qsTr("Deposit terms"); labelWidth: 120
                             value: qsTr("bond %1 · fee %2").arg(Z.bps(modelData.terms.bond_bps)).arg(Z.bps(modelData.terms.operator_fee_bps)) }
                 }

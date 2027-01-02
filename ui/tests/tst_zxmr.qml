@@ -219,6 +219,8 @@ Item {
             compare(Z.termsProblem(40, 30, m), "The bond must cover your fee and the curator's 0.2%: at least 0.5%.")
             compare(Z.termsProblem(1001, 30, m), "The bond is at most 10% in this market.")
             verify(Z.termsProblem(null, 30, m) !== "")
+            // No bond covers this fee: the fee is what to lower.
+            compare(Z.termsProblem(500, 1200, m), "The fee is at most 9.8%: with the curator's 0.2% it comes out of the bond, which is at most 10% in this market.")
         }
 
         // What the vault may let go, and what it earned and did.
@@ -6324,6 +6326,13 @@ Item {
             tryVerify(() => findChild(view, "payoutFlow_19") !== null && /still shows an earlier one/.test(findChild(view, "payoutFlow_19").text), 2000)
             tryVerify(() => reason(view, "act_pay_19") === "", 2000)
         }
+
+        // The wallet's twelve decimals are not shown as they are.
+        function test_a_wallet_amount_without_its_zeros_data() {
+            return [ { tag: "part", text: "0.398189200000", is: "0.3981892" }, { tag: "none", text: "0.000000000000", is: "0" },
+                     { tag: "whole", text: "4100", is: "4100" }, { tag: "ten", text: "10.000000000000", is: "10" } ]
+        }
+        function test_a_wallet_amount_without_its_zeros(row) { compare(Z.trimZeros(row.text), row.is) }
 
         // The reserve cannot cover the redemption and the fee: what it lacks and what to do, not wallet2's words.
         function test_activities_the_reserve_cannot_cover_a_payment_data() {
