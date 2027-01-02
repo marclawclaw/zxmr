@@ -32,14 +32,14 @@ Page {
                 // A market is its zXMR's name everywhere; its number is the small print.
                 name: client.symbolOf(m.id),
                 curator: qsTr("Market %1 · curated by %2").arg(m.id).arg(client.nameOf(m.curator, m.curatorAddress)),
-                supply: Z.xmr(m.supply, 1),
+                supply: Z.xmr(Z.mintedSupply(vs), 4),
                 collateral: m.collaterals.filter(c => !c.retired).map(c => Z.tokenLabel(c.spec.token, client.tokenMeta, c.spec.tokenAddress)).join(", "),
                 backing: backing === null ? qsTr("No price") : Z.ratioText(backing),
                 backingTone: backing === null ? "bad" : backing < secure ? "bad" : backing < secure * 1.1 ? "wait" : "ok",
                 curatorFee: Z.bps(m.params.curator_fee_bps),
                 opFees: fees.text,
                 ops: fees.count === 1 ? qsTr("1 operator") : qsTr("%1 operators").arg(fees.count),
-                capacity: fees.count > 0 ? Z.xmrAmount(capacity, 1) : qsTr("Closed"),
+                capacity: fees.count > 0 ? Z.capacityText(capacity) : qsTr("Closed"),
                 open: fees.count > 0,
                 // Why it cannot be minted in yet, said under its greyed button.
                 reason: fees.count > 0 ? "" : qsTr("No operator is taking deposits yet.")
@@ -79,9 +79,8 @@ Page {
         Layout.preferredHeight: 240
         visible: rows.count === 0
         kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
-        title: page.client.loading ? qsTr("Reading the bridge")
-                                   : qsTr("No markets yet")
-        message: page.client.loading ? "" : qsTr("A curator opens a market; it appears here once it is on LEZ.")
+        title: page.client.emptyTitle(qsTr("No markets yet"))
+        message: page.client.unread ? "" : qsTr("A curator opens a market; it appears here once it is on LEZ.")
     }
 
     LogosTable {
@@ -110,11 +109,11 @@ Page {
         }
         columns: [
             LogosTableColumn {
-                title: qsTr("Market"); role: "name"; minWidth: 150; preferredWidth: 200
+                title: qsTr("Market"); role: "name"; minWidth: 150; preferredWidth: 300
                 cellDelegate: TwoLines { first: rowItem ? rowItem.name : ""; second: rowItem ? rowItem.curator : "" }
             },
             LogosTableColumn { title: qsTr("Supply"); role: "supply"; minWidth: 90 },
-            LogosTableColumn { title: qsTr("Collateral"); role: "collateral"; minWidth: 110; priority: 3 },
+            LogosTableColumn { title: qsTr("Collateral"); role: "collateral"; minWidth: 110; preferredWidth: 220; priority: 3 },
             LogosTableColumn {
                 title: qsTr("Backing"); role: "backing"; minWidth: 80
                 cellDelegate: LogosText {
@@ -129,7 +128,7 @@ Page {
                 title: qsTr("Operator fees"); role: "opFees"; minWidth: 110
                 cellDelegate: TwoLines { first: rowItem ? rowItem.opFees : ""; second: rowItem ? rowItem.ops : "" }
             },
-            LogosTableColumn { title: qsTr("Free capacity"); role: "capacity"; minWidth: 100; priority: 1 },
+            LogosTableColumn { title: qsTr("Free capacity"); role: "capacity"; minWidth: 120; priority: 1 },
             LogosTableColumn {
                 title: ""; role: "marketId"; minWidth: 170; preferredWidth: 190; fillWidth: true; card: "hidden"
                 cellDelegate: Item {

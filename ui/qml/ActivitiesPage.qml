@@ -49,8 +49,9 @@ Page {
         Layout.fillWidth: true
         Layout.preferredHeight: 220
         visible: page.vault === null
-        title: qsTr("This account operates no vault")
-        message: qsTr("Its duties and history show here once it opens one.")
+        kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
+        title: page.client.emptyTitle(qsTr("This account operates no vault"))
+        message: page.client.unread ? "" : qsTr("Its duties and history show here once it opens one.")
     }
 
     // What is due: a row each, `act` the action it allows.
@@ -81,6 +82,19 @@ Page {
                 out.push({ tag: qsTr("Register"), tone: client.now > Z.num(b.deadline) ? "bad" : "wait",
                            title: qsTr("Key image for deposit #%1 · %2 XMR").arg(d.id).arg(Z.xmr(b.credit, 4)),
                            detail: keyImageDetail(d.id), deadline: b.deadline, act: "keyimage", id: d.id })
+            else if (s === "AwaitingPayment" && client.now > Z.num(b.deadline)) {
+                // Past its grace, releasing it frees the capacity it holds; until then a payment may still be proven.
+                // A liquidated vault's collateral cannot be swept while it waits either; LEZ then takes the release
+                // later still, once the vault's payouts have started and payments to it can no longer be proven.
+                const from = Z.releasableAt(b.deadline, market), due = client.now > from, active = Z.tag(vault.status) === "Active"
+                const bond = client.collateral(market, vault.collateral_index, d.bond)
+                out.push({ tag: qsTr("Unpaid"), tone: "info", title: qsTr("Deposit #%1 · %2 XMR, not paid in time").arg(d.id).arg(Z.xmr(d.requested, 4)),
+                           detail: due && !active ? qsTr("No payment was proven. Release it so that the vault can be finished: its bond of %1 comes to you. LEZ refuses it until the vault's payouts have started and the time to prove payments after that has passed.").arg(bond)
+                                 : due ? qsTr("No payment was proven. Release it to take new deposits with the capacity it holds: its bond of %1 comes to you.").arg(bond)
+                                 : !active ? qsTr("No payment was proven. LEZ releases it once the vault's payouts have started and the time to prove payments after that has passed: its bond of %1 then comes to you.").arg(bond)
+                                       : qsTr("A payment already made can still be proven. After that you can release the capacity it holds, and its bond of %1 comes to you.").arg(bond),
+                           deadline: due || !active ? null : from, act: due ? "release" : "none", active: active, id: d.id })
+            }
             else if (s === "AwaitingPayment")
                 out.push({ tag: qsTr("Waiting"), tone: "info", title: qsTr("Deposit #%1 · %2 XMR requested").arg(d.id).arg(Z.xmr(d.requested, 4)),
                            detail: qsTr("The depositor pays the reserve; nothing to do until it is proven."), deadline: b.deadline, act: "none", id: d.id })
@@ -153,7 +167,7 @@ Page {
             return signReason
         }
         // A redemption says it itself (RedemptionDue).
-        if (it.act === "pay") return ""
+        if (it.act === "pay" || it.act === "release") return ""
         return qsTr("Your node builds the proofs for a reported spend and justifies it; this page shows when one is due.")
     }
 
@@ -208,10 +222,28 @@ Page {
                     }
                 }
                 ConfirmButton {
+                    objectName: "releaseDeposit_" + row.item.id
+                    visible: row.item.act === "release"
+                    client: page.client
+                    spend: [{ spend: "cancel_deposit" }]
+                    text: qsTr("Release the deposit")
+                    detail: qsTr("Deposit #%1 is cancelled for good: a payment for it can no longer be proven. %2 bond comes to your account.").arg(row.item.id).arg(row.item.active === false ? qsTr("Its") : qsTr("Its capacity is free again and its"))
+                    busy: page.busyDeposit !== ""
+                    primary: page.firstAction === "release_" + row.item.id
+                    onConfirmed: {
+                        page.actionError = ""
+                        page.busyDeposit = String(row.item.id)
+                        page.client.submit("cancel_deposit", { op: "cancel_deposit", deposit: Z.num(row.item.id) }, [], function (err) {
+                            page.busyDeposit = ""
+                            if (err) page.actionError = err
+                        })
+                    }
+                }
+                ConfirmButton {
                     objectName: "act_" + row.item.act + "_" + row.item.id
                     client: page.client
                     spend: [{ spend: "register_deposit_key_image" }]
-                    visible: row.item.act !== "none" && row.item.act !== "pay" && !page.nodeDoes(row.item)
+                    visible: row.item.act !== "none" && row.item.act !== "pay" && row.item.act !== "release" && !page.nodeDoes(row.item)
                     text: row.item.act === "keyimage" ? qsTr("Register the key image") : qsTr("Justify the spends")
                     confirmText: qsTr("Sign and register")
                     detail: qsTr("Your node signs the key image of deposit #%1 with the reserve wallet's spend key and sends it to LEZ.").arg(row.item.id)

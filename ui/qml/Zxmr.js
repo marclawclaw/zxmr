@@ -240,10 +240,24 @@ function xmr(p, digits) {
     return group(parts[0]) + (parts.length > 1 ? "." + parts[1] : "")
 }
 
+// A typed number without the commas that group its thousands: "1,000.5" is
+// "1000.5". null if a comma stands anywhere else: "1,5" is somebody's one and a
+// half, and must not be read as 15. zxmr_module's fmt::ungroup says the same.
+function ungroup(text) {
+    var t = String(text === undefined || text === null ? "" : text).trim()
+    if (t.indexOf(",") < 0) return t
+    return /^[1-9][0-9]{0,2}(,[0-9]{3})+(\.[0-9]*)?$/.test(t) ? t.replace(/,/g, "") : null
+}
+
+// Why a typed number is refused for its comma; "" if that is not why.
+function decimalComma(text) {
+    return ungroup(text) === null ? "Write the decimals after a point, as in 1.5: a comma only groups thousands, as in 1,000." : ""
+}
+
 // "2.5" → "2500000000000" (piconero, a decimal string); null if it isn't
 // an amount of XMR.
 function parseXmr(text) {
-    var t = String(text || "").trim().replace(/,/g, "")
+    var t = ungroup(text)
     var m = /^([0-9]*)(?:\.([0-9]*))?$/.exec(t)
     if (!m || (m[1] === "" && (m[2] === undefined || m[2] === ""))) return null
     var frac = m[2] || ""
@@ -492,6 +506,12 @@ function relative(when, now) {
     return dt >= 0 ? "in " + duration(dt) : duration(-dt) + " ago"
 }
 
+// When anyone may release an unpaid deposit (the program's cancel_deposit): the market's grace after the
+// deadline, in which a payment already made can still be proven. The bond then goes to the operator.
+function releasableAt(deadline, market) {
+    return num(deadline) + num(market.params.payment_grace)
+}
+
 // A moment as a fixture words it, in UTC ("12 Jan 2027, 14:05 UTC"): fixtures only. The app's are the
 // module's, in the time zone of Settings (ZxmrClient.momentText).
 function fixtureMoment(ms) {
@@ -545,6 +565,11 @@ function approved(market, operator) {
     return list.indexOf(hex(operator)) >= 0
 }
 
+// A capacity in words, cut to four decimals and never rounded up: what it says can be deposited.
+function capacityText(piconero) {
+    return xmrAmount(Math.floor(num(piconero) / 1e8) * 1e8)
+}
+
 // How much more a vault can take, in piconero: under the market's cap per
 // operator (an operator not approved takes nothing) and under what its
 // collateral secures at the market's price. The market's stake and exposure
@@ -569,7 +594,7 @@ function vaultOpen(v) {
 // decimals is "1250000000". null if it is not an amount, has more decimals
 // than the token, is nothing, or is more than a u128.
 function parseUnits(text, decimals) {
-    var t = String(text === undefined || text === null ? "" : text).trim().replace(/,/g, "")
+    var t = ungroup(text)
     var m = /^([0-9]*)(?:\.([0-9]*))?$/.exec(t)
     if (!m || (m[1] === "" && (m[2] === undefined || m[2] === ""))) return null
     var frac = m[2] || ""
@@ -583,7 +608,7 @@ function parseUnits(text, decimals) {
 // A share typed as a percentage ("0.3", "5") in basis points (30, 500); null
 // if it is not one, or has more than two decimals.
 function percentToBps(text) {
-    var m = /^([0-9]{1,3})(?:\.([0-9]{1,2}))?$/.exec(String(text === undefined || text === null ? "" : text).trim())
+    var m = /^([0-9]{1,3})(?:\.([0-9]{1,2}))?$/.exec(ungroup(text))
     if (!m) return null
     var bps = Number(m[1]) * 100 + (m[2] ? Number((m[2] + "0").slice(0, 2)) : 0)
     return bps <= 10000 ? bps : null
@@ -594,9 +619,12 @@ function percentToBps(text) {
 // operator's fee and the curator's, and is at most the market's limit. "" if
 // they are.
 function termsProblem(bondBps, feeBps, market) {
-    if (bondBps === null || feeBps === null) return "Give the bond and the fee as percentages, with at most two decimals."
+    if (bondBps === null || feeBps === null) return "Give the bond and the fee as percentages, with at most two decimals after a point, as in 0.25."
     var p = market.params
     if (bondBps > num(p.max_bond_bps)) return "The bond is at most " + bps(p.max_bond_bps) + " in this market."
+    if (feeBps + num(p.curator_fee_bps) > num(p.max_bond_bps))
+        return "The fee is at most " + bps(Math.max(0, num(p.max_bond_bps) - num(p.curator_fee_bps))) + ": with the curator's "
+             + bps(p.curator_fee_bps) + " it comes out of the bond, which is at most " + bps(p.max_bond_bps) + " in this market."
     if (feeBps + num(p.curator_fee_bps) > bondBps)
         return "The bond must cover your fee and the curator's " + bps(p.curator_fee_bps) + ": at least " + bps(feeBps + num(p.curator_fee_bps)) + "."
     return ""
@@ -691,6 +719,12 @@ function depositQuote(piconero, v, market) {
         fee: Math.floor(worth * num(v.terms.operator_fee_bps) / 10000),
         curatorFee: Math.floor(worth * num(market.params.curator_fee_bps) / 10000)
     }
+}
+
+// The zXMR that exists, over `vaults`. The record's own `supply` also counts deposits that nobody has paid yet,
+// as the stake and the exposure cap must.
+function mintedSupply(vaults) {
+    return vaults.reduce(function (sum, v) { return sum + num(v.issued) }, 0)
 }
 
 // Collateral and stake over supply, each at its own price; null without one.
@@ -905,6 +939,28 @@ function parseAddress(s, network) {
 }
 
 // ── Records the view shows ──────────────────────────────────────────────
+
+// A payment that wallet2 refused for want of XMR, in words; "" for any other refusal. What it has just received,
+// the change of its own payments included, is locked for 10 blocks and not in what is "available".
+function shortOfXmr(err, amount, wallet) {
+    var m = /not enough money to transfer, (overall balance|available) only ([0-9.]+)/.exec(String(err || ""))
+    if (!m) return ""
+    var held = trimZeros(m[2]) + " XMR"
+    // Enough for the amount, not for the fee as well: waiting may bring nothing.
+    if (/transaction amount/.test(err)) return wallet + " can spend " + held + " now, not enough for " + amount + " and the network fee. Send it a little more XMR"
+    return m[1] === "available"
+        ? wallet + " can spend " + held + " now, less than " + amount + " and the network fee. What it just received, its change included, waits for 10 Monero blocks (about 20 min)"
+        : wallet + " holds " + held + ", less than " + amount + " and the network fee. Send it the missing XMR first"
+}
+
+// "0.398189200000" as "0.3981892": a wallet's own twelve decimals.
+function trimZeros(text) {
+    var t = String(text)
+    return t.indexOf(".") < 0 ? t : t.replace(/0+$/, "").replace(/\.$/, "")
+}
+
+function outputsText(n) { return n === 1 ? "1 output" : count(n) + " outputs" }
+function vaultsText(n) { return n === 1 ? "1 vault" : count(n) + " vaults" }
 
 function vaultsOf(marketId, vaults) {
     return vaults.filter(function (v) { return num(v.market) === num(marketId) })

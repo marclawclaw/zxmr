@@ -78,7 +78,7 @@ CuratePage {
             readonly property var s: page.stakeHealth
             value: !s ? "" : s.state === "none" ? qsTr("Nothing to cover yet: no supply, so all of it may be withdrawn once the timelock has passed")
                  : s.state === "noprice" ? qsTr("No price for the stake's token: the minimum cannot be checked, so a withdrawal waits for one")
-                 : s.state === "ok" ? qsTr("Yes: %1 of the %2 needed for the supply. Only what is above that may be withdrawn.").arg(s.haveText).arg(s.neededText)
+                 : s.state === "ok" ? qsTr("Yes: %1 of the %2 needed for the supply and the deposits under way. Only what is above that may be withdrawn.").arg(s.haveText).arg(s.neededText)
                  : qsTr("No: %1 of %2. The market takes no deposits until it is added to, and none may be withdrawn.").arg(s.haveText).arg(s.neededText)
             tone: !s ? "" : s.state === "short" ? "bad" : s.state === "noprice" ? "wait" : ""
         }

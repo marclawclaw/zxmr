@@ -89,7 +89,7 @@ Page {
     // An account that curates nothing starts here, not in another curator's market.
     Card {
         objectName: "curatesNoneCard"
-        visible: page.curatesNone && !page.client.loading
+        visible: page.curatesNone && !page.client.unread
         title: qsTr("You don't curate a market yet")
         subtitle: qsTr("Open one and you become its curator: you choose what it takes as collateral and the price feeds that value it, lock a first-loss stake, and approve its operators.")
         ActionRow {
@@ -113,8 +113,8 @@ Page {
         objectName: "noMarket"
         Layout.fillWidth: true
         Layout.preferredHeight: 260
-        visible: page.market === null && page.client.loading
-        kind: LogosStateView.Loading
-        title: qsTr("Reading the bridge")
+        visible: page.market === null && page.client.unread
+        kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
+        title: page.client.emptyTitle("")
     }
 }

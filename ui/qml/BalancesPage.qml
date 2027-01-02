@@ -67,8 +67,9 @@ Page {
         Layout.fillWidth: true
         Layout.preferredHeight: 220
         visible: page.vault === null
-        title: qsTr("This account operates no vault")
-        message: qsTr("Its balances show here once it opens one.")
+        kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
+        title: page.client.emptyTitle(qsTr("This account operates no vault"))
+        message: page.client.unread ? "" : qsTr("Its balances show here once it opens one.")
     }
 
     GridLayout {
@@ -102,7 +103,7 @@ Page {
                 busy: page.busy
                 detail: qsTr("Locks %1 more from your account in the market's escrow.").arg(page.units(page.addRaw))
                 reason: !page.active ? qsTr("The vault is not active.")
-                      : page.addRaw === "" ? qsTr("Give an amount in %1.").arg(page.symbol)
+                      : page.addRaw === "" ? Z.decimalComma(addField.text) || qsTr("Give an amount in %1.").arg(page.symbol)
                       : page.held && Z.num(page.addRaw) > Z.num(page.held.balance) ? qsTr("Your account holds %1.").arg(page.units(page.held.balance)) : ""
                 onConfirmed: page.send("add_collateral", { op: "add_collateral", vault: Z.num(page.vault.id), amount: page.addRaw })
             }
@@ -119,7 +120,7 @@ Page {
                 detail: qsTr("Pays %1 of the vault's collateral to your account.").arg(page.units(page.takeRaw))
                 reason: !page.active ? qsTr("The vault is not active.")
                       : vault && Z.num(vault.open_challenges) > 0 ? qsTr("A reported spend is open: justify it first.")
-                      : page.takeRaw === "" ? qsTr("Give an amount in %1.").arg(page.symbol)
+                      : page.takeRaw === "" ? Z.decimalComma(takeField.text) || qsTr("Give an amount in %1.").arg(page.symbol)
                       : page.limit === null ? qsTr("The vault owes XMR and its collateral has no price: the program cannot judge the ratio.")
                       : Z.num(page.takeRaw) > Z.num(vault.collateral) ? qsTr("The vault holds %1.").arg(page.units(vault.collateral))
                       : Z.num(page.takeRaw) > page.limit ? qsTr("The secure ratio (%1) needs %2 for what the vault may owe: at most %3 can leave.")
@@ -151,12 +152,12 @@ Page {
                 title: qsTr("Reserve")
                 Field { label: qsTr("Address"); labelWidth: 160; mono: true; copyable: true; value: Z.short(page.reserveAddress, 8); copyValue: page.reserveAddress }
                 Field { objectName: "reserveRegistered"; label: qsTr("Counted by the bridge"); labelWidth: 160
-                        value: page.vault ? qsTr("%1 in %2 outputs").arg(Z.xmrAmount(page.vault.held, 4)).arg(page.vault.live_outputs.length) : "" }
+                        value: page.vault ? qsTr("%1 in %2").arg(Z.xmrAmount(page.vault.held, 4)).arg(Z.outputsText(page.vault.live_outputs.length)) : "" }
                 Field {
                     objectName: "reserveReported"
                     label: qsTr("Reported by the wallet"); labelWidth: 160
                     value: page.balance && page.balance.state === "ok" && page.balance.wallet === page.reserveWallet
-                           ? qsTr("%1 XMR (%2 spendable) in %3").arg(page.balance.balanceXmr).arg(page.balance.unlockedXmr).arg(page.balance.wallet)
+                           ? qsTr("%1 XMR (%2 spendable) in %3").arg(Z.trimZeros(page.balance.balanceXmr)).arg(Z.trimZeros(page.balance.unlockedXmr)).arg(page.balance.wallet)
                            : page.reserveWallet === "" ? qsTr("not known: the wallet app's wallet for this reserve is not found")
                            : page.balance && page.balance.wallet === page.reserveWallet && page.balance.error ? qsTr("not read: %1").arg(page.balance.error)
                            : qsTr("not read yet")

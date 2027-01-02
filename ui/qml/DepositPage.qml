@@ -13,6 +13,8 @@ Page {
 
     required property ZxmrClient client
     property int depositId: -1
+    // What was typed to prove another deposit's payment is not this one's.
+    onDepositIdChanged: { txid.text = ""; txKey.text = "" }
     signal depositOpened(int id)
     signal marketsRequested()
 
@@ -23,6 +25,13 @@ Page {
     readonly property string state: deposit ? Z.tag(deposit.status) : ""
     readonly property var info: deposit ? Z.body(deposit.status) : ({})
     readonly property bool overdue: state === "AwaitingKeyImage" && client.now > Z.num(info.deadline)
+    // Nothing was proven by the deadline. A payment already made can be proven until the deposit is released, which
+    // anyone may do from `releasable` on: paying now could lose the XMR.
+    readonly property bool expired: state === "AwaitingPayment" && client.now > Z.num(info.deadline)
+    // A liquidated vault's is later, once its payouts have started: no time is given then.
+    readonly property bool releaseTimed: vault !== null && Z.tag(vault.status) === "Active"
+    readonly property real releasable: expired && market ? Z.releasableAt(info.deadline, market) : 0
+    readonly property string releaseWhen: releaseTimed ? qsTr(", which anyone may do from %1").arg(when(releasable)) : ""
     readonly property string reserve: vault && market ? Z.addressString(vault.reserve_address, market.source.network) : ""
     readonly property string symbol: market ? client.symbolOf(market.id) : "zXMR"
 
@@ -51,6 +60,9 @@ Page {
     readonly property bool flowBusy: client.payBusy
     readonly property bool otherFlowBusy: flowBusy && Z.num(client.pay.deposit) !== Z.num(deposit ? deposit.id : -1)
     readonly property string payNext: Z.payNext(flow)
+    // A payment went out, may have, or is being made: not one that stopped before anything was sent.
+    readonly property bool maySent: flow !== null && (!!flow.txid || ["uncertain", "working", "waiting"].includes(flow.state))
+    readonly property bool payable: !expired && (payNext === "pay" || payNext === "manage")
     readonly property bool txidValid: /^[0-9a-fA-F]{64}$/.test(txid.text.trim())
     readonly property string proveDetail: qsTr("Once the payment is deep enough your node proves it and sends the proof to LEZ, signed by %1, without asking again.").arg(client.nameOf(client.userAccount))
     readonly property string amountText: deposit ? Z.xmrExact(deposit.requested).replace(/,/g, "").replace(/\.?0+$/, "") + " XMR" : ""
@@ -105,7 +117,7 @@ Page {
         if (f.step === "unlock" || f.step === "prepare" || f.step === "review")
             return { severity: f.state === "cancelled" ? LogosNotice.Info : LogosNotice.Error,
                      title: f.state === "cancelled" ? qsTr("Cancelled: nothing was sent") : qsTr("Not paid: nothing was sent"),
-                     text: f.state === "cancelled" ? qsTr("You can pay again.") : qsTr("%1. You can pay again.").arg(err) }
+                     text: f.state === "cancelled" ? qsTr("You can pay again.") : qsTr("%1. You can pay again.").arg(Z.shortOfXmr(err, Z.xmr(page.deposit.requested, 12) + " XMR", qsTr("The wallet")) || err) }
         if (f.step === "txkey")
             return { severity: LogosNotice.Warning, title: qsTr("Paid, not proven yet"),
                      text: qsTr("Sent in %1, but its key was not shared (%2). The key is what proves the payment; ask for it again.").arg(Z.short(f.txid, 8)).arg(f.state === "cancelled" ? qsTr("declined") : err) }
@@ -120,7 +132,7 @@ Page {
                    : qsTr("Mint")
     subtitle: !deposit ? qsTr("Mint zXMR in a market, then follow each deposit here, from reserving an operator's capacity to your zXMR arriving.")
             : vault ? qsTr("Vault %1, operated by %2.%3").arg(vault.id).arg(client.nameOf(vault.operator, vault.operatorAddress))
-                      .arg(state === "AwaitingPayment" ? qsTr(" Capacity is held for you until %1.").arg(when(info.deadline)) : "")
+                      .arg(state === "AwaitingPayment" ? (expired ? qsTr(" No payment was proven in time.") : qsTr(" Capacity is held for you until %1.").arg(when(info.deadline))) : "")
             : ""
 
     // A moment, in the time zone of Settings (zxmr_module words it).
@@ -143,8 +155,9 @@ Page {
         Layout.fillWidth: true
         Layout.preferredHeight: 240
         visible: !page.deposit && page.mine.length === 0
-        title: qsTr("No deposits yet")
-        message: qsTr("Mint zXMR: pick a market, then an operator to deposit through.")
+        kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
+        title: page.client.emptyTitle(qsTr("No deposits yet"))
+        message: page.client.unread ? "" : qsTr("Mint zXMR: pick a market, then an operator to deposit through.")
     }
 
     Card {
@@ -165,7 +178,12 @@ Page {
     function stateText(d) {
         const b = Z.body(d.status)
         switch (Z.tag(d.status)) {
-        case "AwaitingPayment": return qsTr("Waiting for your payment, %1 left").arg(Z.duration(Z.num(b.deadline) - client.now))
+        case "AwaitingPayment":
+            // Paid from the wallet app: the same words as before paying would ask for a second payment.
+            const paying = client.payFlow(d.id)
+            if (paying && paying.txid) return qsTr("Paid; waiting to be proven on LEZ")
+            if (client.now > Z.num(b.deadline)) return qsTr("No payment was proven in time")
+            return qsTr("Waiting for your payment, %1 left").arg(Z.duration(Z.num(b.deadline) - client.now))
         case "AwaitingKeyImage": return qsTr("Paid and proven; the operator registers it by %1").arg(when(b.deadline))
         case "Minted": return qsTr("Minted %1 zXMR").arg(Z.xmr(b.credit, 12))
         case "Defaulted": return qsTr("The operator defaulted; you were paid from its collateral")
@@ -183,6 +201,7 @@ Page {
         const proven = s === "AwaitingKeyImage" || s === "Minted"
         const mark = (i, nowIdx) => i < nowIdx ? "done" : i === nowIdx ? "now" : "todo"
         // Sent, as far as the app knows: the same deadline is then the proof's.
+        const unpaid = page.expired
         const sent = s === "AwaitingPayment" && flow !== null && flow.txid ? Z.short(flow.txid, 8) : ""
         const nowIdx = s === "AwaitingPayment" ? (sent !== "" ? 2 : 1) : s === "AwaitingKeyImage" ? 3 : s === "Minted" ? 5 : 3
         const fees = market && vault ? client.collateral(market, vault.collateral_index, Z.num(deposit.fee) + Z.num(deposit.curator_fee)) : ""
@@ -192,12 +211,14 @@ Page {
         return [
             { state: "done", title: qsTr("Capacity reserved"),
               body: qsTr("Bond of %1 locked. It comes back, less %2 in fees, once your payment is proven.").arg(bond).arg(fees) },
-            { state: mark(1, nowIdx), title: qsTr("Pay %1 XMR to the reserve").arg(Z.xmr(deposit.requested, 12)),
+            { state: unpaid && sent === "" ? "failed" : mark(1, nowIdx), title: qsTr("Pay %1 XMR to the reserve").arg(Z.xmr(deposit.requested, 12)),
               body: sent !== "" ? qsTr("Sent in %1.").arg(sent)
+                  : unpaid ? qsTr("The time to pay ended on %1. Do not pay now. Your bond goes to the operator once the deposit is released.").arg(when(info.deadline))
                   : s === "AwaitingPayment" ? qsTr("Waiting for your payment. %1 left. Pay all of it: for each part you do not pay, your bond's share for it goes to the operator, and only what you paid is credited.").arg(Z.duration(Z.num(info.deadline) - client.now))
                                             : s === "Cancelled" ? qsTr("Cancelled before a payment was proven.") : qsTr("Paid.") },
             { state: proven ? "done" : sent !== "" ? "now" : "todo", title: qsTr("Prove the payment on LEZ"),
               body: proven ? qsTr("Proven: %1 XMR credited.").arg(Z.xmr(info.credit, 12))
+                  : sent !== "" && unpaid ? qsTr("The deadline has passed: it can still be proven until the deposit is released%1. It counts once LEZ has %2 confirmations of it.").arg(releaseWhen).arg(confirmations)
                   : sent !== "" ? qsTr("%1 left to prove it. It counts once LEZ has %2 confirmations of it.").arg(Z.duration(Z.num(info.deadline) - client.now)).arg(confirmations)
                            : qsTr("Once your payment is %1 blocks deep and the attestation has those blocks. Your Monero wallet shares the key for you; from another wallet, give the transaction id and key.").arg(confirmations) },
             { state: s === "Defaulted" ? "failed" : page.overdue ? "failed" : mark(3, nowIdx), title: qsTr("Operator registers the output"),
@@ -275,7 +296,7 @@ Page {
 
             Card {
                 objectName: "payCard"
-                visible: page.state === "AwaitingPayment"
+                visible: page.state === "AwaitingPayment" && (!page.expired || page.maySent)
                 title: qsTr("Pay the reserve")
                 subtitle: qsTr("Exactly this amount, in one transaction, the fee on top.")
                 Field { label: qsTr("Amount"); value: page.deposit ? Z.xmr(page.deposit.requested, 12) + " XMR" : ""; labelWidth: 120; copyable: true
@@ -285,7 +306,7 @@ Page {
                 // Paying goes on to the proof, which LEZ charges for: both are agreed to here.
                 ConfirmButton {
                     objectName: "payWalletButton"
-                    visible: page.payNext === "pay" || page.payNext === "manage"
+                    visible: page.payable
                     primary: true
                     text: page.flow ? qsTr("Pay again from my Monero wallet") : qsTr("Pay from my Monero wallet")
                     reason: page.otherFlowBusy ? qsTr("Deposit #%1 is being paid from your wallet: one payment at a time.").arg(page.client.pay.deposit)
@@ -390,7 +411,7 @@ Page {
                 LogosText {
                     objectName: "payAnywhere"
                     // Not once something may have been sent: it would be paid twice.
-                    visible: page.payNext === "pay" || page.payNext === "manage"
+                    visible: page.payable
                     Layout.fillWidth: true
                     text: qsTr("Or pay from any wallet: send exactly the amount above to the reserve address, then prove it below with the transaction id and key.")
                     color: Theme.palette.textTertiary
@@ -402,8 +423,10 @@ Page {
             Card {
                 objectName: "proveCard"
                 visible: page.state === "AwaitingPayment"
-                title: qsTr("Paid from another wallet?")
-                subtitle: qsTr("Give the transaction id and its transaction key (a wallet shows it as the transaction key, or proof). Once LEZ has enough confirmations, your node builds the proof and sends it. Paid from your Monero wallet app, but the key was not shared? Ask it for the key instead.")
+                title: page.expired ? qsTr("Already paid?") : qsTr("Paid from another wallet?")
+                subtitle: (!page.expired ? "" : page.releaseTimed ? qsTr("Prove it now: a proof counts until the deposit is released%1.").arg(page.releaseWhen) + " "
+                             : qsTr("This vault was liquidated: once its payouts start, and until the deposit is released, a proof gets you your share of its collateral.") + " ")
+                          + qsTr("Give the transaction id and its transaction key (a wallet shows it as the transaction key, or proof). Once LEZ has enough confirmations, your node builds the proof and sends it. Paid from your Monero wallet app, but the key was not shared? Ask it for the key instead.")
                 LogosTextField { id: txid; objectName: "txidField"; Layout.fillWidth: true; placeholderText: qsTr("Transaction id (hex)") }
                 LogosTextField { id: txKey; objectName: "txKeyField"; Layout.fillWidth: true; placeholderText: qsTr("Transaction key (hex)") }
                 ActionRow {

@@ -65,8 +65,9 @@ Page {
         Layout.fillWidth: true
         Layout.preferredHeight: 220
         visible: page.vault === null
-        title: qsTr("This account operates no vault")
-        message: qsTr("Its settings show here once it opens one.")
+        kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
+        title: page.client.emptyTitle(qsTr("This account operates no vault"))
+        message: page.client.unread ? "" : qsTr("Its settings show here once it opens one.")
     }
 
     GridLayout {
@@ -93,9 +94,9 @@ Page {
                 LogosTextField { id: bondField; objectName: "paramBondField"; Layout.fillWidth: true }
                 LogosText {
                     Layout.fillWidth: true
-                    text: page.termsProblem !== "" ? page.termsProblem
-                          : page.market ? qsTr("The bond covers your fee and the curator's %1, and is at most %2.").arg(Z.bps(page.market.params.curator_fee_bps)).arg(Z.bps(page.market.params.max_bond_bps)) : ""
-                    color: page.termsProblem !== "" ? Theme.palette.error : Theme.palette.textSecondary
+                    // What is wrong with them is said under the button, which it greys.
+                    text: page.market ? qsTr("The bond covers your fee and the curator's %1, and is at most %2.").arg(Z.bps(page.market.params.curator_fee_bps)).arg(Z.bps(page.market.params.max_bond_bps)) : ""
+                    color: Theme.palette.textSecondary
                     font.pixelSize: Theme.typography.secondaryText
                     wrapMode: Text.Wrap
                 }
@@ -120,7 +121,8 @@ Page {
                 Layout.alignment: Qt.AlignTop
                 title: qsTr("Deposits")
                 Field { label: qsTr("Taking deposits"); labelWidth: 150
-                        value: page.vault ? (page.vault.accepting_deposits ? qsTr("Yes") : qsTr("No")) : "" }
+                        value: !page.vault ? "" : !page.vault.accepting_deposits ? qsTr("No")
+                               : page.market && !Z.approved(page.market, page.vault.operator) ? qsTr("Once the curator approves you") : qsTr("Yes") }
                 ConfirmButton {
                     objectName: "toggleAccepting"
                     client: page.client

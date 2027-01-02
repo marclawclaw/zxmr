@@ -15,8 +15,16 @@ Page {
     title: qsTr("Burn & Redeem")
     subtitle: qsTr("Burn zXMR and an operator pays the XMR to your address. If it doesn't pay in time, you are paid from its collateral, plus a penalty.")
 
-    readonly property var markets: client.markets.filter(m => Z.num(m.supply) > 0)
-    readonly property var market: markets.length > 0 ? markets[Math.max(0, Math.min(tokenBox.currentIndex, markets.length - 1))] : null
+    readonly property var markets: client.markets.filter(m => Z.mintedSupply(client.marketVaults(m.id)) > 0)
+    // The token picked, by its market: kept as balances are read again. Until one is picked or an amount of it is
+    // typed, the first held.
+    property int pickedMarket: -1
+    function keepMarket() { if (pickedMarket < 0 && market !== null && amountField.text !== "") pickedMarket = Z.num(market.id) }
+    readonly property int marketIndex: {
+        const at = markets.findIndex(m => Z.num(m.id) === pickedMarket)
+        return at >= 0 ? at : Math.max(0, markets.findIndex(m => balanceOf(m) !== "" && balanceOf(m) !== "0"))
+    }
+    readonly property var market: markets.length > 0 ? markets[marketIndex] : null
     readonly property var vaults: market ? client.marketVaults(market.id).filter(v => Z.tag(v.status) === "Active" && Z.num(v.issued) - Z.num(v.handing_over) > 0) : []
     property int picked: -1
     // The vault chosen for you: one that can pay the whole amount, then the
@@ -39,6 +47,19 @@ Page {
     readonly property string symbol: market ? client.symbolOf(market.id) : "zXMR"
     readonly property string amountPico: Z.parseXmr(amountField.text) || ""
     readonly property var address: addressField.text.trim() === "" ? null : Z.parseAddress(addressField.text, market ? market.source.network : client.config.network)
+    // The vault whose reserve this is, as the address last copied to pay a deposit may be. LEZ refuses it while the
+    // reserve is in use (redeem.rs: the same spend key).
+    readonly property var reserveOf: {
+        if (address === null || address.error !== undefined) return null
+        const spend = Z.hex(address.spend)
+        return client.vaults.find(v => Z.tag(v.status) !== "Closed" && !Z.body(v.status).swept
+                                       && v.reserve_address && spendOf(v.reserve_address) === spend) || null
+    }
+    // The spend key of a vault's reserve, which the records give as an address.
+    function spendOf(reserve) {
+        const r = typeof reserve === "string" ? Z.parseAddress(reserve, market ? market.source.network : client.config.network) : reserve
+        return Z.hex(r.spend)
+    }
     readonly property var balances: Object.keys(client.tokens).length > 0 ? client.tokens : null
     property string sendError: ""
     property bool busy: false
@@ -96,11 +117,13 @@ Page {
     // Why Burn is greyed out; "" when it can be pressed.
     readonly property string burnReason: {
         if (busy) return qsTr("Waiting for LEZ…")
+        if (client.unread && market === null) return client.emptyTitle("")
         if (market === null) return qsTr("You hold no zXMR to burn yet.")
-        if (amountPico === "" || amountPico === "0") return qsTr("Enter an amount of %1 to burn.").arg(symbol)
+        if (amountPico === "" || amountPico === "0") return Z.decimalComma(amountField.text) || qsTr("Enter an amount of %1 to burn.").arg(symbol)
         if (held !== null && Z.num(amountPico) > held) return qsTr("You hold %1, less than that.").arg(Z.xmr(held, 6) + " " + symbol)
         if (addressField.text.trim() === "") return qsTr("Enter the Monero address to be paid at.")
         if (address === null || address.error !== undefined) return qsTr("That Monero address can't be used: see above.")
+        if (reserveOf !== null) return qsTr("That is the reserve of vault %1, which its operator holds: LEZ refuses it. Enter your own address.").arg(reserveOf.id)
         if (vault === null) return qsTr("No operator has zXMR to redeem here.")
         return ""
     }
@@ -133,16 +156,28 @@ Page {
             LogosText { text: qsTr("Token"); color: Theme.palette.textSecondary }
             LogosComboBox {
                 id: tokenBox
+                objectName: "tokenBox"
                 Layout.fillWidth: true
                 model: page.markets.map(m => {
                     const b = page.balanceOf(m)
                     return page.client.symbolOf(m.id) + (b !== "" ? qsTr(" · you hold %1").arg(b) : "")
                 })
-                onCurrentIndexChanged: page.picked = -1
+                // A combo box goes back to its first entry when its entries change.
+                function show() { currentIndex = page.markets.length > 0 ? page.marketIndex : -1 }
+                onModelChanged: Qt.callLater(show)
+                Component.onCompleted: show()
+                onActivated: index => {
+                    page.pickedMarket = Z.num(page.markets[index].id)
+                    page.picked = -1
+                }
+                Connections {
+                    target: page
+                    function onMarketIndexChanged() { tokenBox.show() }
+                }
             }
             LogosText {
                 Layout.fillWidth: true
-                visible: page.balances === null && page.client.hasRole("user")
+                visible: page.balances === null && page.client.hasRole("user") && !page.client.unread
                 text: qsTr("Your zXMR balance could not be read. The burn fails if you hold less.")
                 color: Theme.palette.textTertiary
                 font.pixelSize: Theme.typography.secondaryText
@@ -154,6 +189,7 @@ Page {
                 id: amountField
                 Layout.fillWidth: true
                 placeholderText: "1.2"
+                onTextChanged: page.keepMarket()
                 text: page.client.fixtureMode && page.client.extras.redeemAmount ? page.client.extras.redeemAmount : ""
             }
 
@@ -198,7 +234,7 @@ Page {
 
             LogosText { text: qsTr("Redeem against"); color: Theme.palette.textSecondary }
             LogosText {
-                visible: page.vaults.length === 0
+                visible: page.market !== null && page.vaults.length === 0
                 text: qsTr("No operator in this market has zXMR to redeem.")
                 color: Theme.palette.textTertiary
             }
@@ -272,7 +308,7 @@ Page {
                     primary: true
                     client: page.client
                     spend: [{ spend: "request_redemption" }]
-                    text: qsTr("Burn %1 %2").arg(page.amountPico !== "" ? Z.xmr(page.amountPico, 12) : "").arg(page.symbol)
+                    text: page.amountPico !== "" ? qsTr("Burn %1 %2").arg(Z.xmr(page.amountPico, 12)).arg(page.symbol) : qsTr("Burn %1").arg(page.symbol)
                     confirmText: qsTr("Burn and redeem")
                     detail: page.vault ? qsTr("This burns %1 %2 for good. %3 is then asked to pay %1 XMR to %4 within %5; if it doesn't, you can take its collateral instead.")
                                          .arg(Z.xmr(page.amountPico, 12)).arg(page.symbol).arg(page.client.nameOf(page.vault.operator, page.vault.operatorAddress))
@@ -352,7 +388,7 @@ Page {
                         detail: qsTr("This burns %1 %2 for good and pays you its share of vault %3's collateral, at the vault's rate.")
                                     .arg(Z.xmr(liq.amountPico, 12)).arg(page.symbol).arg(liq.item.vault)
                         reason: liq.item.redeem.reason !== "" ? liq.item.redeem.reason
-                              : liq.amountPico === "" || liq.amountPico === "0" ? qsTr("Enter an amount of %1 to burn.").arg(page.symbol)
+                              : liq.amountPico === "" || liq.amountPico === "0" ? Z.decimalComma(liqAmount.text) || qsTr("Enter an amount of %1 to burn.").arg(page.symbol)
                               : liq.item.redeemable !== undefined && Z.num(liq.amountPico) > Z.num(liq.item.redeemable)
                                 ? qsTr("Only %1 can be redeemed from this vault now.").arg(Z.xmr(liq.item.redeemable, 6) + " " + page.symbol)
                               : page.held !== null && Z.num(liq.amountPico) > page.held ? qsTr("You hold %1, less than that.").arg(Z.xmr(page.held, 6) + " " + page.symbol)
@@ -444,7 +480,7 @@ Page {
 
             LogosText {
                 visible: reds.mine.length === 0
-                text: qsTr("None yet.")
+                text: page.client.emptyTitle(qsTr("None yet."))
                 color: Theme.palette.textTertiary
             }
 

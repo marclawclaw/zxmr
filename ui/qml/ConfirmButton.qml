@@ -43,6 +43,13 @@ ColumnLayout {
     Binding on width { when: root.holdWidth > 0; value: Math.min(root.implicitWidth, root.holdWidth) }
 
     onWhyChanged: if (why !== "") asking = false
+    // Confirm must not open under the edge of the page, where nothing says it is there.
+    onAskingChanged: {
+        if (!asking) return
+        let p = root.parent
+        while (p && typeof p.reveal !== "function") p = p.parent
+        if (p) p.reveal(root)
+    }
 
     LogosButton {
         objectName: root.objectName + "Ask"

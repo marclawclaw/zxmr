@@ -36,6 +36,7 @@ Item {
             readonly property var answer: operate.result
             property bool closing: false
             property string closeError: ""
+            property int closeErrorVault: -1
 
             OperateQuery {
                 id: operate
@@ -49,7 +50,7 @@ Item {
                 closeError = ""
                 view.client.submit("close_vault", { op: "close_vault", vault: id }, [], function (err) {
                     closing = false
-                    if (err) closeError = err
+                    if (err) { closeErrorVault = id; closeError = err }
                 })
             }
 
@@ -71,12 +72,12 @@ Item {
                 Layout.preferredHeight: 260
                 visible: view.mine.length === 0
                 kind: view.client.loading ? LogosStateView.Loading : LogosStateView.Empty
-                title: view.client.loading ? qsTr("Reading the bridge") : qsTr("This account operates no vault")
-                message: view.client.loading ? "" : !view.client.hasRole("operator") ? view.client.roleReason("operator") : qsTr("An operator locks collateral in a market and proves, with its reserve wallet, that the reserve address is its own. The market's curator approves it after; its vault then takes deposits, and its node runs the vault's duties.")
+                title: view.client.emptyTitle(qsTr("This account operates no vault"))
+                message: view.client.unread ? "" : !view.client.hasRole("operator") ? view.client.roleReason("operator") : qsTr("An operator locks collateral in a market and proves, with its reserve wallet, that the reserve address is its own. The market's curator approves it after; its vault then takes deposits, and its node runs the vault's duties.")
                 rightActions: [
                     LogosButton {
                         objectName: "openVaultLink"
-                        visible: !view.client.loading
+                        visible: !view.client.unread
                         enabled: view.client.hasRole("operator")
                         variant: LogosButton.Variant.Primary
                         text: qsTr("Open a vault")
@@ -117,7 +118,7 @@ Item {
                         LogosStatCard {
                             label: qsTr("Issued / most per operator")
                             value: Z.xmr(modelData.issued, 2) + " / " + (approved ? Z.xmr(market.params.max_per_operator, 0) : "—") + " XMR"
-                            caption: qsTr("%1 XMR still free").arg(Z.xmr(Z.vaultCapacity(modelData, market), 2))
+                            caption: qsTr("%1 still free").arg(Z.capacityText(Z.vaultCapacity(modelData, market)))
                             valueFontSizeMode: Text.HorizontalFit
                         }
                         LogosStatCard {
@@ -161,7 +162,7 @@ Item {
                     LogosText {
                         objectName: "closeError" + modelData.id
                         Layout.fillWidth: true
-                        visible: page.closeError !== ""
+                        visible: page.closeError !== "" && page.closeErrorVault === Z.num(modelData.id)
                         text: page.closeError
                         color: Theme.palette.error
                         font.pixelSize: Theme.typography.secondaryText
@@ -181,7 +182,7 @@ Item {
                             value: Z.short(full, 8)
                             copyValue: full }
                     Field { label: qsTr("Reserve holds"); labelWidth: 120
-                            value: qsTr("%1, counted by the bridge in %2 outputs").arg(Z.xmrAmount(modelData.held, 4)).arg(modelData.live_outputs.length) }
+                            value: qsTr("%1, counted by the bridge in %2").arg(Z.xmrAmount(modelData.held, 4)).arg(Z.outputsText(modelData.live_outputs.length)) }
                     Field { objectName: "vaultTerms" + modelData.id; label: qsTr("Deposit terms"); labelWidth: 120
                             value: qsTr("bond %1 · fee %2").arg(Z.bps(modelData.terms.bond_bps)).arg(Z.bps(modelData.terms.operator_fee_bps)) }
                 }

@@ -127,11 +127,12 @@ pub fn role_of(ix: &Instruction) -> Role {
         | SlashHandover { .. }
         | AnnounceSettlement { .. }
         | SettleExit { .. }
-        | SweepLiquidated { .. } => Role::Operator,
+        | SweepLiquidated { .. }
+        // Anyone may release an unpaid deposit; its bond goes to the operator, whose Activities offers it.
+        | CancelDeposit { .. } => Role::Operator,
         RequestDeposit { .. }
         | ProveDeposit { .. }
         | ClaimDepositDefault { .. }
-        | CancelDeposit { .. }
         | RequestRedemption { .. }
         | ClaimRedemptionDefault { .. }
         | RedeemLiquidated { .. } => Role::User,
@@ -848,7 +849,7 @@ mod tests {
                 Role::User,
             ),
             (ClaimDepositDefault { deposit: 1 }, Role::User),
-            (CancelDeposit { deposit: 1 }, Role::User),
+            (CancelDeposit { deposit: 1 }, Role::Operator),
             (ClaimRedemptionDefault { redemption: 1 }, Role::User),
             (RedeemLiquidated { vault: 1, amount: 1 }, Role::User),
         ];

@@ -143,6 +143,7 @@ Page {
     readonly property var flow: client.vaultFlow
     readonly property bool flowBusy: flow !== null && (flow.state === "working" || flow.state === "waiting")
     property bool confirming: false
+    onConfirmingChanged: if (confirming) reveal(actionCard)
     property string message: ""
     property string messageError: ""
 
@@ -158,7 +159,7 @@ Page {
         if (operate.error !== "") return qsTr("What the market asks could not be read (%1).").arg(operate.error)
         if (register === null) return qsTr("Reading what the market asks…")
         if (register.reason !== "") return register.reason
-        if (amountRaw === "") return qsTr("Give the collateral to lock, in %1.").arg(symbol)
+        if (amountRaw === "") return Z.decimalComma(amountField.text) || qsTr("Give the collateral to lock, in %1.").arg(symbol)
         if (held && Z.num(amountRaw) > Z.num(held.balance))
             return qsTr("You hold %1; that is more.").arg(client.collateral(market, option.index, held.balance))
         if (termsProblem !== "") return termsProblem
@@ -269,8 +270,8 @@ Page {
         Layout.preferredHeight: 240
         visible: page.markets.length === 0
         kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
-        title: page.client.loading ? qsTr("Reading the bridge") : qsTr("No market yet")
-        message: page.client.loading ? "" : qsTr("A curator opens a market, then approves operators. Once this account is approved in one, it opens its vault here.")
+        title: page.client.emptyTitle(qsTr("No market yet"))
+        message: page.client.unread ? "" : qsTr("A curator opens a market, then approves operators. Once this account is approved in one, it opens its vault here.")
     }
 
     ColumnLayout {
@@ -649,6 +650,7 @@ Page {
         }
 
         Card {
+            id: actionCard
             objectName: "actionCard"
             visible: page.flow === null
             ActionRow {

@@ -66,8 +66,8 @@ CuratePage {
         visible: page.market !== null
         LogosStatCard {
             label: qsTr("Supply")
-            value: page.market ? Z.xmr(page.market.supply, 1) : ""
-            caption: page.market ? qsTr("%1 across %2 vaults").arg(page.client.symbolOf(page.market.id)).arg(page.vaults.filter(v => Z.tag(v.status) === "Active").length) : ""
+            value: page.market ? Z.xmr(Z.mintedSupply(page.vaults), 4) : ""
+            caption: page.market ? qsTr("%1 across %2").arg(page.client.symbolOf(page.market.id)).arg(Z.vaultsText(page.vaults.filter(v => Z.tag(v.status) === "Active").length)) : ""
         }
         LogosStatCard {
             label: qsTr("Backing")
@@ -145,7 +145,7 @@ CuratePage {
             label: qsTr("Backing")
             value: page.backing === null ? qsTr("No price: it cannot be computed") : Z.ratioText(page.backing)
             tone: page.backing === null ? "wait" : "bad"
-            help: qsTr("Active vaults' collateral plus your stake, over the supply, at the feeds' prices.")
+            help: qsTr("Active vaults' collateral plus your stake, over the supply and what deposits under way reserve, at the feeds' prices.")
         }
         EditRow {
             objectName: "healthStake"

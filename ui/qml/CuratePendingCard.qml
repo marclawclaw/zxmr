@@ -99,7 +99,7 @@ Card {
                 ActionButton {
                     objectName: "cancelChange" + item.change.id
                     text: qsTr("Cancel")
-                    onClicked: card.act({ title: qsTr("Cancel this change"), fields: [], request: v => card.planRequest("cancel", item.change.id) })
+                    onClicked: card.act({ title: qsTr("Cancel this change"), cancels: true, fields: [], request: v => card.planRequest("cancel", item.change.id) })
                 }
             }
         }

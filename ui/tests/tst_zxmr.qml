@@ -155,6 +155,17 @@ Item {
             compare(Z.parseXmr("18446744.073709551616"), null)
             compare(Z.parseXmr("1.0000000000001"), null)
             compare(Z.parseXmr("1e3"), null)
+            // What is said to be free can be deposited: cut, never rounded up.
+            compare(Z.capacityText(2666666666666), "2.6666 XMR")
+            compare(Z.parseXmr("1,234,567.5"), "1234567500000000000")
+            // A comma for the decimals is refused, never dropped: "1,5" is not 15.
+            const commas = ["1,5", "0,5", "0,500", "1,50", "1,5000", "1000,000", ",5", "1,", "1,,000", "1.000,5"]
+            for (const text of commas) {
+                compare(Z.parseXmr(text), null, text)
+                compare(Z.parseUnits(text, 9), null, text)
+                verify(Z.decimalComma(text) !== "", text)
+            }
+            for (const text of ["", "1.5", "1,000", "1,000.5", "abc"]) compare(Z.decimalComma(text), "", text)
             compare(Z.parseXmr(""), null)
             compare(Z.xmrExact(2500000000000), "2.500000000000")
             compare(Z.xmrExact("18446744073709551615"), "18,446,744.073709551615")
@@ -200,6 +211,12 @@ Item {
             compare(Z.percentToBps(""), null)
         }
 
+        // What is minted, without what a deposit nobody paid only reserves.
+        function test_minted_supply_leaves_out_unpaid_deposits() {
+            compare(Z.mintedSupply([{ issued: "1000000000000", to_be_issued: "2100000000000" }, { issued: 500000000000, to_be_issued: 0 }]), 1500000000000)
+            compare(Z.mintedSupply([]), 0)
+        }
+
         // check_terms: the bond covers the operator's fee and the curator's, within the market's limit.
         function test_terms_problem() {
             const m = top.loadFixture().calls.records.market.find(r => r.id === 6)   // curator fee 0.2%, bond at most 10%
@@ -208,6 +225,8 @@ Item {
             compare(Z.termsProblem(40, 30, m), "The bond must cover your fee and the curator's 0.2%: at least 0.5%.")
             compare(Z.termsProblem(1001, 30, m), "The bond is at most 10% in this market.")
             verify(Z.termsProblem(null, 30, m) !== "")
+            // No bond covers this fee: the fee is what to lower.
+            compare(Z.termsProblem(500, 1200, m), "The fee is at most 9.8%: with the curator's 0.2% it comes out of the bond, which is at most 10% in this market.")
         }
 
         // What the vault may let go, and what it earned and did.
@@ -1153,6 +1172,21 @@ Item {
             const bar = barShown(view, "user")
             tryVerify(() => bar.step === "unlock", 2000)
             return { view: view, bar: bar, card: bar, calls: calls }
+        }
+
+        // Nothing is read through a locked wallet, so no page says that there is nothing.
+        function test_an_empty_list_says_the_locked_wallet_was_not_read() {
+            const { view } = locked()
+            const texts = item => (item.visible && item.text !== undefined ? [String(item.text)] : [])
+                .concat(...Array.from(item.children, texts))
+            for (const at of ["markets", "deposits", "tokens", "redeem", "operate", "operate/activities", "operate/balances", "operate/parameters", "curate/dashboard"]) {
+                view.show(at)
+                wait(0)
+                const said = texts(view)
+                verify(said.includes("Not read: your LEZ wallet is locked"), at + ": " + said.join(" | "))
+                const nothing = said.filter(t => /^No (markets|deposits|operator)|^None yet|operates no vault|don't curate|^You hold no/.test(t))
+                compare(nothing.join(" | "), "", at)
+            }
         }
 
         function test_no_wallet_open_asks_to_open_it_not_an_error() {
@@ -4968,7 +5002,7 @@ Item {
             verify(findChild(view, "autoRelaySwitch").enabled)
             verify(!findChild(view, "pushRowReason").visible)
             verify(!findChild(view, "pushRowReasonLink").visible)
-            compare(findChild(view, "stakeField").value, "3.2 LGO staked; 2 headers waiting out their challenge window, 3 final")
+            compare(findChild(view, "stakeField").value, "3.2 LGO staked; 2 waiting out the challenge window, 3 final")
             const calls = []
             view.client.calling.connect((m, a) => calls.push([m, a]))
             top.confirmClick(view, "pushButton")
@@ -5663,6 +5697,21 @@ Item {
             compare(JSON.parse(calls.filter(c => c.m === "submit").pop().a[0]), { op: "close_vault", vault: 28 })
         }
 
+        // What stopped one vault's closing shows on that vault's card only.
+        function test_a_close_that_failed_shows_on_its_own_vault() {
+            const view = loaded("operate", 1280, "operate")
+            const first = findAll(view, it => /^closeError\d+$/.test(it.objectName), [])[0]
+            verify(first)
+            const id = Number(first.objectName.slice("closeError".length))
+            let page = first
+            while (page.closeErrorVault === undefined) page = page.parent
+            page.closeErrorVault = id
+            page.closeError = "the program refused it"
+            tryVerify(() => first.visible, 1000)
+            page.closeErrorVault = id + 1
+            tryVerify(() => !first.visible, 1000)
+        }
+
         // Open a vault, with a market that approved the account: everything the form asks, then the order.
         function test_open_a_vault_data() { return widths_data() }
         function test_open_a_vault(row) {
@@ -6308,6 +6357,38 @@ Item {
             compare(calls.find(c => c.m === "justify_spend").a, [vault, payTx, '[{"redemption":19}]', "", ""])
         }
 
+        // A deposit nobody paid holds the vault's capacity: once the market's grace is over, the operator releases it.
+        function test_activities_release_an_unpaid_deposit() {
+            const { view, calls } = loadedRecording("operate", 1280, "operate/activities")
+            const client = view.client
+            const d = client.deposits.find(x => x.status.AwaitingPayment && Number(x.vault) === 4)
+            const grace = Number(client.market(client.vault(4).market).params.payment_grace)
+            const button = () => findChild(view, "releaseDeposit_" + d.id)
+            client.now = d.status.AwaitingPayment.deadline + grace
+            tryVerify(() => findAll(view, it => it.visible && /not paid in time/.test(String(it.text)), []).length > 0, 2000)
+            verify(!button() || !button().visible)
+            client.now += 1
+            tryVerify(() => button() !== null && button().visible, 2000)
+            confirm(view, "releaseDeposit_" + d.id)
+            tryVerify(() => calls.some(c => c.m === "submit"), 1000)
+            compare(JSON.parse(calls.find(c => c.m === "submit").a[0]), { op: "cancel_deposit", deposit: Number(d.id) })
+        }
+
+        // A liquidated vault's: no time is given, as LEZ takes the release only after its payouts have started.
+        function test_activities_an_unpaid_deposit_of_a_liquidated_vault() {
+            const view = loaded("operate", 1280, "operate/activities")
+            const client = view.client
+            const d = client.deposits.find(x => x.status.AwaitingPayment && Number(x.vault) === 4)
+            const all = JSON.parse(JSON.stringify(client.vaults))
+            all.find(v => Number(v.id) === 4).status = { Liquidated: { swept: false } }
+            client.vaults = all
+            client.now = d.status.AwaitingPayment.deadline + 1
+            tryVerify(() => findAll(view, it => it.visible && /LEZ releases it once the vault's payouts have started/.test(String(it.text)), []).length > 0, 2000)
+            client.now = d.status.AwaitingPayment.deadline + Number(client.market(client.vault(4).market).params.payment_grace) + 1
+            tryVerify(() => findChild(view, "releaseDeposit_" + d.id) !== null && findChild(view, "releaseDeposit_" + d.id).visible, 2000)
+            verify(!/capacity/.test(findChild(view, "releaseDeposit_" + d.id).detail))
+        }
+
         // The wallet app still shows an earlier payment, and refuses this one: what to do about it.
         function test_activities_the_wallet_app_is_showing_another_payment() {
             const view = loaded("operate", 1280, "operate/activities", fx => {
@@ -6315,6 +6396,37 @@ Item {
             })
             tryVerify(() => findChild(view, "payoutFlow_19") !== null && /still shows an earlier one/.test(findChild(view, "payoutFlow_19").text), 2000)
             tryVerify(() => reason(view, "act_pay_19") === "", 2000)
+        }
+
+        function test_a_percentage_with_a_decimal_comma_is_refused() {
+            compare(Z.percentToBps("0,3"), null)
+            compare(Z.percentToBps("0.3"), 30)
+        }
+
+        // The wallet's twelve decimals are not shown as they are.
+        function test_a_wallet_amount_without_its_zeros_data() {
+            return [ { tag: "part", text: "0.398189200000", is: "0.3981892" }, { tag: "none", text: "0.000000000000", is: "0" },
+                     { tag: "whole", text: "4100", is: "4100" }, { tag: "ten", text: "10.000000000000", is: "10" } ]
+        }
+        function test_a_wallet_amount_without_its_zeros(row) { compare(Z.trimZeros(row.text), row.is) }
+
+        // The reserve cannot cover the redemption and the fee: what it lacks and what to do, not wallet2's words.
+        function test_activities_the_reserve_cannot_cover_a_payment_data() {
+            return [
+                { tag: "too little", error: "failed: not enough money to transfer, overall balance only 0.398189200000, sent amount 0.400000000000",
+                  says: /reserve-north holds 0\.3981892 XMR, less than .* XMR and the network fee\. Send it the missing XMR first\.$/ },
+                { tag: "locked", error: "failed: not enough money to transfer, available only 0.000000000000, sent amount 0.400000000000",
+                  says: /reserve-north can spend 0 XMR now, .*waits for 10 Monero blocks/ },
+                { tag: "fee", error: "failed: not enough money to transfer, available only 0.400000000000, transaction amount 0.401810800000 = 0.400000000000 + 0.001810800000 (fee)",
+                  says: /reserve-north can spend 0\.4 XMR now, not enough for .* and the network fee\. Send it a little more XMR\.$/ }
+            ]
+        }
+        function test_activities_the_reserve_cannot_cover_a_payment(row) {
+            const view = loaded("operate", 1280, "operate/activities", fx => {
+                fx.walletApp.payout = { redemption: 19, step: "prepare", state: "failed", error: row.error, wallet: "reserve-north" }
+            })
+            tryVerify(() => findChild(view, "payoutFlow_19") !== null && findChild(view, "payoutFlow_19").text !== "", 2000)
+            verify(row.says.test(findChild(view, "payoutFlow_19").text), findChild(view, "payoutFlow_19").text)
         }
 
         // Not in a block yet: what the wallet just sent is not offered to be forgotten, what the person entered is.
@@ -6836,6 +6948,28 @@ Item {
             if (row.text) verify(findAll(view, it => it.visible && it.text === row.text, []).length > 0, row.text)
         }
 
+        // A paid deposit is not listed as one that still waits for a payment.
+        function test_the_list_does_not_ask_to_pay_twice() {
+            const view = loaded(top.loadFixture(), 1280, "deposits")
+            const says = re => findAll(view, it => it.visible && re.test(String(it.text)), []).length
+            tryVerify(() => says(/^Waiting for your payment/) === 1, 1000)
+            setPay(view, flow("confirm", "working", { txid: paidTx }))
+            tryVerify(() => says(/^Paid; waiting to be proven/) === 1, 1000)
+            compare(says(/^Waiting for your payment/), 0)
+        }
+
+        // Confirm shows where the page has to be scrolled for it.
+        function test_confirm_scrolls_into_view() {
+            const view = loaded(top.loadFixture(), 1280, "deposit/17")
+            const page = findChild(view, "payCard").parent
+            let p = page
+            while (typeof p.reveal !== "function") p = p.parent
+            p.height = findChild(view, "payWalletButton").mapToItem(p, 0, 0).y + 40
+            findChild(view, "payWalletButton").asking = true
+            const send = findChild(view, "payWalletButtonConfirm")
+            tryVerify(() => send.visible && send.mapToItem(p, 0, send.height).y <= p.height, 2000)
+        }
+
         // A proof that landed says the state of its LEZ transaction, when the module said it.
         function test_pay_proven_says_the_block() {
             const view = loaded(top.loadFixture(), 1280, "deposit/17")
@@ -7080,6 +7214,35 @@ Item {
             compare(left()[0], item)
         }
 
+        // A transaction id typed for one deposit is not carried to another.
+        function test_what_proves_one_deposit_is_not_left_for_another() {
+            const view = loaded(top.loadFixture(), 1280, "deposit/17")
+            findChild(view, "txidField").text = paidTx
+            findChild(view, "txKeyField").text = "ab"
+            view.show("deposit/16")
+            compare(findChild(view, "txidField").text, "")
+            compare(findChild(view, "txKeyField").text, "")
+        }
+
+        // Past its deadline a deposit is not to be paid any more; a payment already made can still be proven.
+        function test_a_deposit_not_paid_in_time_is_not_offered_for_payment() {
+            const view = loaded(top.loadFixture(), 1280, "deposit/17")
+            const d = view.client.deposits.find(x => Number(x.id) === 17)
+            verify(findChild(view, "payCard").visible)
+            view.client.now = d.status.AwaitingPayment.deadline + 1
+            tryVerify(() => !findChild(view, "payCard").visible, 1000)
+            verify(!findChild(view, "payWalletButton").visible)
+            verify(findChild(view, "proveCard").visible)
+            verify(findAll(view, it => it.visible && /Do not pay now/.test(String(it.text)), []).length === 1)
+            verify(findAll(view, it => it.visible && /\b0 s left/.test(String(it.text)), []).length === 0)
+            // Nor after a payment that stopped before anything was sent; one that went out keeps its steps.
+            setPay(view, flow("review", "cancelled"))
+            verify(!findChild(view, "payCard").visible)
+            setPay(view, flow("confirm", "working", { txid: paidTx }))
+            tryVerify(() => findChild(view, "payCard").visible, 1000)
+            verify(!findChild(view, "payWalletButton").visible)
+        }
+
         // As time passes the words about a liquidated vault change; the amount being typed stays.
         function test_the_clock_keeps_what_is_typed_to_redeem() {
             const f = top.loadFixture()
@@ -7203,6 +7366,64 @@ Item {
             wait(50)
             verify(findChild(view, "burnButtonConfirm").visible)
             compare(calls.filter(c => c.m === "submit").length, 0)
+        }
+
+        // The token picked stays picked when balances are read again; until one is, it is the first one held.
+        function test_the_token_to_burn_stays_the_one_picked() {
+            const f = top.loadFixture()
+            delete f.extras.redeemAmount
+            const view = loaded(f, 1280, "redeem")
+            const box = findChild(view, "tokenBox")
+            const ids = box.model.length
+            verify(ids > 1)
+            const held = amount => {
+                const t = JSON.parse(JSON.stringify(view.client.tokens))
+                const last = view.client.markets.filter(m => Z.mintedSupply(view.client.marketVaults(m.id)) > 0)[ids - 1].id
+                for (const k in t) t[k].balance = k === String(last) ? amount : "0"
+                view.client.tokens = t
+            }
+            held("1500000000000")
+            tryCompare(box, "currentIndex", ids - 1, 1000)
+            // An amount of it is typed: a balance that arrives in an earlier market does not switch the burn to it.
+            findAll(view, it => it.placeholderText === "1.2", [])[0].text = "0.5"
+            const all = JSON.parse(JSON.stringify(view.client.tokens))
+            for (const k in all) all[k].balance = "1500000000000"
+            view.client.tokens = all
+            wait(50)
+            compare(box.currentIndex, ids - 1)
+            box.currentIndex = 0
+            box.activated(0)
+            held("400000000000")
+            wait(50)
+            compare(box.currentIndex, 0)
+            box.currentIndex = ids - 1
+            box.activated(ids - 1)
+            held("0")
+            wait(50)
+            compare(box.currentIndex, ids - 1)
+        }
+
+        // The reserve's address, copied to pay a deposit, is not the person's: the XMR would be the operator's.
+        function test_a_redemption_to_a_reserve_is_refused() {
+            const view = loaded(top.loadFixture(), 1280, "redeem")
+            const burn = findChild(view, "burnButton")
+            compare(burn.reason, "")
+            // The address already typed becomes a vault's reserve. The records give one as an address, and the
+            // same spend key under another form is the same reserve.
+            const network = view.client.market(view.client.vault(4).market).source.network
+            const typed = Z.parseAddress(view.client.fixture.extras.redeemAddress, network)
+            const address = Z.addressString({ spend: typed.spend, view: typed.view, subaddress: false }, network)
+            const reserve = status => {
+                const all = JSON.parse(JSON.stringify(view.client.vaults))
+                Object.assign(all.find(v => Number(v.id) === 4), { status: status, reserve_address: address })
+                view.client.vaults = all
+            }
+            reserve("Active")
+            compare(burn.reason, "That is the reserve of vault 4, which its operator holds: LEZ refuses it. Enter your own address.")
+            verify(!burn.possible)
+            // A closed vault's is its former operator's own again.
+            reserve("Closed")
+            compare(burn.reason, "")
         }
 
         // What a burn does is read before it is confirmed: all of it, inside its card.
@@ -8028,6 +8249,12 @@ Item {
             verify(findChild(quarry.panel, "operatorHelp").text.indexOf("expire") < 0)
             compare(findChild(findChild(quarry.panel, "fact_Executable from"), "fieldValue").text, "in 2 days (2026-12-14 10:00 UTC)")
             compare(findChild(quarry.panel, "fact_Expires"), null)
+            // Its confirmation does not say "Cancel" for leaving the change as it is.
+            findChild(quarry, "action_cancel").clicked()
+            tryVerify(() => page.dialog.opened, 2000)
+            compare(page.dialog.cancelButton.text, "Keep it")
+            tryCompare(page.dialog.sendButton, "text", "Cancel the change")
+            page.dialog.close()
             // Approved: remove only (a vault that is healthy has no duty); nothing is primary.
             const north = opened(page, f.personas.operate)
             compare(actionsOf(north), ["remove"])
@@ -8375,7 +8602,7 @@ Item {
             verify(due && waiting)
             compare(due.possible, true)
             compare(waiting.possible, false)
-            verify(waiting.reason.indexOf("Not due yet: it can be executed from in 3 days (2026-12-15 10:00 UTC)") === 0)
+            verify(waiting.reason.indexOf("Not due yet: it can be executed in 3 days (2026-12-15 10:00 UTC)") === 0)
             compare(findChild(findChild(view, "curateBalancesPage"), "cancelChange25").possible, true)
             // The pending parameter change shows on its row, with when it takes effect.
             const timing = findChild(findChild(page, "pending22"), "pendingTiming").text

@@ -32,7 +32,7 @@ Page {
         name: "zXMR market " + market.id,
         symbol: client.symbolOf(market.id),
         decimals: 12,
-        supply: Z.xmrExact(token && token.supply !== null && token.supply !== undefined ? token.supply : market.supply).replace(/,/g, ""),
+        supply: Z.xmrExact(token && token.supply !== null && token.supply !== undefined ? token.supply : Z.mintedSupply(client.marketVaults(market.id))).replace(/,/g, ""),
         bridge_program: client.config.programIdAddress ? client.config.programIdAddress.address : null,
         market: Z.num(market.id),
         monero_network: market.source.network
@@ -43,7 +43,7 @@ Page {
         Layout.preferredHeight: 240
         visible: page.markets.length === 0
         kind: page.client.loading ? LogosStateView.Loading : LogosStateView.Empty
-        title: page.client.loading ? qsTr("Reading the bridge") : qsTr("No markets, so no zXMR yet")
+        title: page.client.emptyTitle(qsTr("No markets, so no zXMR yet"))
     }
 
     GridLayout {
@@ -88,7 +88,7 @@ Page {
             Field { label: qsTr("Name on LEZ"); value: page.market ? "zXMR market " + page.market.id : "" }
             Field { label: qsTr("Symbol"); value: page.market ? page.client.symbolOf(page.market.id) : "" }
             Field { label: qsTr("Decimals"); value: qsTr("12, as XMR") }
-            Field { label: qsTr("Supply"); value: page.market ? Z.xmr(page.token && page.token.supply !== null && page.token.supply !== undefined ? page.token.supply : page.market.supply, 12) + " " + page.client.symbolOf(page.market.id) : "" }
+            Field { label: qsTr("Supply"); value: page.market ? Z.xmr(page.token && page.token.supply !== null && page.token.supply !== undefined ? page.token.supply : Z.mintedSupply(page.client.marketVaults(page.market.id)), 12) + " " + page.client.symbolOf(page.market.id) : "" }
 
             // Ids, for whoever adds the token to another wallet or checks it.
             Details {
