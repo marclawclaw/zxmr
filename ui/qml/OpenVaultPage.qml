@@ -63,6 +63,7 @@ Page {
     OperateQuery {
         id: operate
         client: page.client
+        followsClock: page.opened
         request: page.markets.length > 0 && page.market && page.client.hasRole("operator")
                  ? { method: "operate_view", args: [{ account: page.client.operatorAccount, market: Z.num(page.market.id),
                                                       collateral: page.option ? page.option.index : null, amount: amountField.text }] }
@@ -208,9 +209,10 @@ Page {
         if (client.loading) client.refreshAgain = true
         else client.refresh()
     }
-    // The vault it opened (an account has one in a market), null until the records are read again. Once it is
-    // open the form is done: the page shows the vault in its place, until the person leaves.
-    readonly property var newVault: opened ? client.mine(client.vaults, "operator").find(v => Z.num(v.market) === Z.num(flow.market) && Z.tag(v.status) === "Active") || null : null
+    // The vault it opened (a reserve backs one), null until the records are read again. Once it is open the
+    // form is done: the page shows the vault in its place, until Back or See my vault.
+    readonly property var newVault: opened ? client.vaults.find(v => Z.tag(v.status) === "Active"
+        && Z.addressString(v.reserve_address, client.config.network) === flow.reserve) || null : null
     readonly property var newMarket: newVault ? client.market(newVault.market) : null
     readonly property var newStanding: newVault && answer ? answer.vaults[newVault.id] || null : null
     onBackRequested: if (opened) client.dismissVault()

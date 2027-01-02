@@ -3598,8 +3598,8 @@ mod tests {
         let e = status.feeds[0].error.clone().unwrap();
         assert_eq!((e.message.as_str(), e.failures), ("no gas again", 2));
         assert!(e.retry_in_ms > 0 && e.retry_in_ms <= 60_000, "{e:?}");
-        let at = crate::timefmt::clock(held.next);
-        assert_eq!(e.text, format!("The last 2 posts of this feed failed: no gas again Trying again at {at}."));
+        let at = crate::timefmt::clock(held.next + 59_999);
+        assert_eq!(e.text, format!("The last 2 posts of this feed failed: no gas again Trying again by {at}."));
         // A post that goes through ends it.
         svc.record_posts(&[crate::oracle::Posted { feed, price: 5, cost: None, error: None }]);
         svc.annotate_feeds(&mut status);
