@@ -40,7 +40,8 @@ use crate::{
     roles::{self, Role},
     signer,
     spending::{self, Cost, FeeState},
-    view, Chain, Config, Evidence, Kind, Lez, Payment, Result, Wallet, Zxmr,
+    unsent::{self, Payer, Unsent, REFUSED},
+    view, wallet_refused_with, Chain, Config, Evidence, Kind, Lez, Payment, Result, Wallet, Zxmr,
 };
 use zxmr_core::monero::Hash;
 
@@ -153,6 +154,22 @@ impl<L: Lez> Guarded<L> {
     }
 }
 
+impl<L: Lez> Guarded<L> {
+    /// The error of a send `payer` signs, for the person: a refusal in words ([`Unsent`]). One that leaves open
+    /// whether LEZ took the transaction stays as it is, and the job is told.
+    fn worded(&self, error: String, payer: &str, reverts: impl FnOnce() -> Option<String>) -> String {
+        if error.starts_with(REFUSED) {
+            let reverts = if unsent::would_fail(&error) { reverts() } else { None };
+            let payer = Payer { account: payer, balance: self.inner.native_balance(payer).ok() };
+            return Unsent::refused(&error, &payer, reverts.as_deref()).to_string();
+        }
+        if Unsent::read(&error).is_none() && !error.starts_with(FAILED) {
+            self.progress.unsure();
+        }
+        error
+    }
+}
+
 impl<L: Lez> Lez for Guarded<L> {
     fn send(
         &self,
@@ -169,7 +186,16 @@ impl<L: Lez> Lez for Guarded<L> {
             &self.inner,
             accounts.iter().zip(&signers).filter(|(_, signs)| **signs).map(|(a, _)| a.as_str()),
         )?;
-        let sent = self.inner.send(accounts, root, signers, message, actor_programs).map_err(signer::explained)?;
+        // The wallet has the first signer pay.
+        let payer = accounts.iter().zip(&signers).find(|(_, signs)| **signs).map(|(a, _)| a.clone());
+        let sent = self
+            .inner
+            .send(accounts.clone(), root, signers.clone(), message.clone(), actor_programs.clone())
+            .map_err(|e| {
+                self.worded(e, payer.as_deref().unwrap_or_default(), || {
+                    self.inner.revert_reason(&accounts, root, &signers, &message, &actor_programs)
+                })
+            })?;
         self.progress.included(Tx {
             hash: sent["tx_hash"].as_str().unwrap_or_default().to_owned(),
             block: sent["block_id"].as_u64(),
@@ -213,7 +239,7 @@ impl<L: Lez> Lez for Guarded<L> {
         self.free()?;
         self.progress.say("Paying from the account: sent to LEZ, then waiting to be included in a block");
         signer::check(&self.inner, [from])?;
-        self.inner.transfer(from, to, amount)
+        self.inner.transfer(from, to, amount).map_err(|e| self.worded(e, from, || None))
     }
 
     fn persist(&self) -> Result<()> {
@@ -234,6 +260,9 @@ impl<L: Lez> Lez for Guarded<L> {
     }
 }
 
+/// How the error of a transaction that a block took in and the program refused there starts.
+const FAILED: &str = "Failed: included in ";
+
 /// What LEZ's answers to a send come to (glue's `landed` asks them): `included(hash)` is whether a block
 /// took the transaction in, `transaction(hash)` its record. What it returns is the reply with the block
 /// (`block_id`) and what LEZ charged ([`spending::note`]), when the record says.
@@ -245,7 +274,15 @@ pub fn judge(
     let mut sent: Value = serde_json::from_str(r).map_err(|e| format!("lez_core: bad reply {r:?}: {e}"))?;
     let hash = match (sent["success"].as_bool(), sent["tx_hash"].as_str()) {
         (Some(true), Some(hash)) if !hash.is_empty() => hash.to_owned(),
-        _ => return Err(format!("Refused by LEZ, nothing was sent: {}", sent["error"].as_str().unwrap_or(r))),
+        _ => {
+            let why = sent["error"].as_str().unwrap_or(r);
+            // The wallet has one code for a request or an answer lost on the way, and for what the sequencer refused.
+            return Err(if wallet_refused_with(why, "8") {
+                format!("LEZ refused it, or the connection failed while sending: it may have the transaction ({why})")
+            } else {
+                format!("{REFUSED}{why}")
+            });
+        }
     };
     // Wait for its block: the next message's dry run must see what this
     // one wrote, and its nonce.
@@ -263,7 +300,7 @@ pub fn judge(
         if let Some(fee) = charged {
             at += &format!(", fee {}", Cost { fee, at_most: false }.text());
         }
-        return Err(format!("Failed: included in {at}, but the program refused it there ({hash}): {}", tx["receipt"]));
+        return Err(format!("{FAILED}{at}, but the program refused it there ({hash}): {}", tx["receipt"]));
     }
     if let (Some(b), Some(o)) = (block, sent.as_object_mut()) {
         o.insert("block_id".to_owned(), b.into());
@@ -779,9 +816,9 @@ impl<B: Backends> Service<B> {
             }
             {
                 let checked = if roles::is_none(&to) {
-                    self.change_with(role.name(), &to, true)
+                    self.change_with(role.name(), &to, None, true)
                 } else {
-                    self.change_for(role.name(), &to)
+                    self.change_for(role.name(), &to, None)
                 };
                 let verb = if roles::is_none(&to) { "clear" } else { "change" };
                 match checked {
@@ -1275,14 +1312,20 @@ impl<B: Backends> Service<B> {
 
     /// What changing `role`'s account to `to` would do, before it happens:
     /// `{ role, from, to, ok, refusal, warnings }`. `role` is `curator`,
-    /// `operator`, `oracle`, `user` or `relayer`.
-    fn change_for(&self, role: &str, to: &str) -> Result<roles::Change> {
-        self.change_with(role, to, false)
+    /// `operator`, `oracle`, `user` or `relayer`; `choice` is what the wallet said of `to`, which the warnings name it by.
+    fn change_for(&self, role: &str, to: &str, choice: Option<&roles::Choice>) -> Result<roles::Change> {
+        self.change_with(role, to, choice, false)
     }
 
     /// [`change_for`](Self::change_for), or with `clearing`: what leaving the role with no account would leave
     /// behind (a save of the settings that sets it to none), which is never offered as a choice.
-    fn change_with(&self, role: &str, to: &str, clearing: bool) -> Result<roles::Change> {
+    fn change_with(
+        &self,
+        role: &str,
+        to: &str,
+        choice: Option<&roles::Choice>,
+        clearing: bool,
+    ) -> Result<roles::Change> {
         if role == roles::RELAYER {
             // What it holds that cannot be read is not taken for nothing: the change is refused, with why.
             let (config, holds) = match self.relayer_state() {
@@ -1315,22 +1358,23 @@ impl<B: Backends> Service<B> {
             }
             self.json(&config, &self.reader().records().ok()?).ok()
         })();
-        let held = records.as_ref().map(|r| roles::holdings(r, &from));
         let mut change = if clearing {
-            roles::check_clear(&config, role, sending, held)
+            roles::check_clear(&config, role, sending)
         } else {
-            roles::check_change(&config, role, to, sending, held)
+            roles::check_change(&config, role, to, sending)
         };
         if change.ok && !clearing {
             self.must_be_the_wallets(&mut change);
         }
-        if change.ok && role == Role::User && !from.is_empty() {
-            if let Some(records) = &records {
-                let (balances, unread) = self.zxmr_held(&config, records, &from);
-                if let Some(w) = roles::user_balance_warning(&from, &balances, unread) {
-                    change.warnings.push(w);
-                }
-            }
+        if change.ok && !from.is_empty() {
+            let held = records.as_ref().map(|r| roles::holdings(r, &from));
+            let balances = match &records {
+                Some(records) if role == Role::User => self.zxmr_held(&config, records, &from),
+                _ => roles::Balances::default(),
+            };
+            let leaving = roles::Named::new(&from, config.choice_of(role.name(), &from));
+            let next = (!clearing).then(|| roles::Named::new(&change.to, choice));
+            change.warnings = roles::left_behind(role, &leaving, next.as_ref(), held.as_ref(), &balances);
         }
         Ok(change)
     }
@@ -1367,11 +1411,10 @@ impl<B: Backends> Service<B> {
         }
     }
 
-    /// The zXMR `account` holds in each market (market, piconero), and whether any could not be read.
-    fn zxmr_held(&self, config: &Config, records: &Value, account: &str) -> (Vec<(u64, u128)>, bool) {
-        let Ok(holder) = crate::hash(account) else { return (Vec::new(), true) };
-        let mut unread = false;
-        let mut held = Vec::new();
+    /// The zXMR `account` holds in each market.
+    fn zxmr_held(&self, config: &Config, records: &Value, account: &str) -> roles::Balances {
+        let Ok(holder) = crate::hash(account) else { return roles::Balances { unread: true, ..Default::default() } };
+        let mut balances = roles::Balances::default();
         for id in records["market"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_u64()) {
             let balance = self
                 .reader()
@@ -1381,16 +1424,19 @@ impl<B: Backends> Service<B> {
                 .and_then(|t| t["balance"].as_str().and_then(|b| b.parse::<u128>().ok()));
             match balance {
                 Some(0) => {}
-                Some(b) => held.push((id, b)),
-                None => unread = true,
+                Some(b) => balances.held.push((id, b)),
+                None => balances.unread = true,
             }
         }
-        (held, unread)
+        balances
     }
 
     /// `account`: the account as hex or base58, or the wallet's entry of `lez.accounts.select` ([`roles::read_choice`]).
     pub fn account_change(&self, role: String, account: String) -> String {
-        reply(roles::read_choice(&account).and_then(|(account, _)| self.change_for(&role, &account)))
+        reply(
+            roles::read_choice(&account)
+                .and_then(|(account, choice)| self.change_for(&role, &account, choice.as_ref())),
+        )
     }
 
     /// Which of `accounts_json` (a JSON array of ids, hex) no role can act as: `{ "<id>": why }`, the others not in it.
@@ -1431,7 +1477,7 @@ impl<B: Backends> Service<B> {
             } else {
                 serde_json::from_str(&shown).map_err(|e| format!("the warnings shown, as a list of sentences: {e}"))?
             };
-            let change = self.change_for(&role, &account)?;
+            let change = self.change_for(&role, &account, choice.as_ref())?;
             if !change.ok {
                 return Err(change.refusal);
             }
@@ -1599,7 +1645,7 @@ impl<B: Backends> Service<B> {
                         "zxmr_module: oracle: {key}: {e} (failure {failures}, next try in {} s)",
                         (next - now) / 1000
                     );
-                    errors.insert(key, Failure { message: e.clone(), failures, at: now, next });
+                    errors.insert(key, Failure { message: unsent::plain(e), failures, at: now, next });
                 }
             }
         }
@@ -1681,7 +1727,7 @@ impl<B: Backends> Service<B> {
         let failures = errors.get(&deposit).map_or(1, |f| f.failures.saturating_add(1));
         let next = now.saturating_add(crate::oracle::backoff_ms(failures).min(KEY_IMAGE_RETRY_MS));
         eprintln!("zxmr_module: key image of deposit {deposit}: {message} (failure {failures})");
-        errors.insert(deposit, Failure { message, failures, at: now, next });
+        errors.insert(deposit, Failure { message: unsent::plain(&message), failures, at: now, next });
     }
 
     // -- deploys ----------------------------------------------------------------------
@@ -1907,6 +1953,10 @@ impl<B: Backends> Service<B> {
         self.job(kind, label, move |s, p| {
             let z = s.zxmr(password, p);
             let ix = build(&z)?;
+            p.sending();
+            if let Instruction::RegisterVault { market, collateral_index, collateral, .. } = &ix {
+                z.check_vault_funds(*market, *collateral_index, *collateral)?;
+            }
             to_value(z.submit(&ix))
         })
     }
@@ -2155,6 +2205,9 @@ mod tests {
         // Refused: nothing was sent.
         let refused = judge(r#"{"success":false,"error":"nonce too low"}"#, in_block, tx).unwrap_err();
         assert_eq!(refused, "Refused by LEZ, nothing was sent: nonce too low");
+        // The wallet's network error does not say that nothing was sent.
+        let lost = judge(r#"{"success":false,"error":"send: wallet FFI error 8"}"#, in_block, tx).unwrap_err();
+        assert!(lost.contains("it may have the transaction") && !lost.starts_with(REFUSED), "{lost}");
         // Sent but not in a block in time.
         let late = judge(sent, |_| Ok(false), tx).unwrap_err();
         assert!(late.starts_with("Sent, but not included in a LEZ block in time (transaction ab12)."), "{late}");
@@ -2244,6 +2297,8 @@ mod tests {
         signed: Mutex<Vec<String>>,
         /// What the wallet answers to a send.
         refusal: Mutex<String>,
+        /// Why a send fails when simulated.
+        reverts: Mutex<Option<String>>,
         /// What `phi_monero_wallet_backend`'s `automation_status` says; none: no backend.
         automation: Mutex<Option<wallet::Automation>>,
         /// `lez_core`'s `get_fee_state`, empty when it cannot read them.
@@ -2256,6 +2311,9 @@ mod tests {
         fn send(&self, a: Vec<String>, _: u64, signs: Vec<bool>, _: Vec<u8>, _: Vec<String>) -> Result<Value> {
             locked(&self.0.signed).extend(a.into_iter().zip(signs).filter(|(_, s)| *s).map(|(a, _)| a));
             Err(locked(&self.0.refusal).clone())
+        }
+        fn revert_reason(&self, _: &[String], _: u64, _: &[bool], _: &[u8], _: &[String]) -> Option<String> {
+            locked(&self.0.reverts).clone()
         }
         fn account(&self, id: &str) -> Result<Value> {
             self.0.reads.pass();
@@ -2354,6 +2412,7 @@ mod tests {
             keyless: Mutex::new(Vec::new()),
             signed: Mutex::new(Vec::new()),
             refusal: Mutex::new("mock: nothing is sent".to_owned()),
+            reverts: Mutex::new(None),
             automation: Mutex::new(None),
             fees: Mutex::new(String::new()),
         });
@@ -3180,6 +3239,11 @@ mod tests {
         assert_eq!(parsed(&svc.configure(doc.to_string()))["ok"], true);
         assert_eq!(roles(&svc)["curator"]["label"], "Main");
         assert!(roles(&svc)["user"].get("label").is_none());
+        // What a change leaves behind names both accounts by their labels.
+        let next = parsed(&svc.account_change("curator".into(), entry("lez:local", C, "public", "Spare")));
+        let warning = next["result"]["warnings"][0].as_str().unwrap().to_owned();
+        let named = |label: &str, n: u8| format!("{label} ({})", crate::account_short(&who(n)));
+        assert!(warning.contains(&named("Main", B)) && warning.contains(&named("Spare", C)), "{warning}");
         // The stored config has it, and reads back.
         let stored: Config = serde_json::from_str(&svc.get_config())
             .map(|v: Value| serde_json::from_value(v["result"].clone()).unwrap())
@@ -3277,14 +3341,49 @@ mod tests {
         *locked(&world.refusal) = format!("{refused}99");
         let said = send();
         // 99 is the wallet's general error: it stays, and the cause is said as likely.
-        assert!(said.starts_with(&format!("{refused}99. ")) && said.contains("likely"), "{said}");
+        assert!(said.ends_with(&format!("{refused}99")) && said.contains("likely"), "{said}");
         assert!(said.contains("lez_core") && said.contains("0.8.1"), "{said}");
         assert!(!said.contains("Choose another account"), "{said}");
-        // Any other refusal is passed on as it is.
+        // No other refusal names it.
         for other in ["26", "21", "990"] {
             *locked(&world.refusal) = format!("{refused}{other}");
-            assert_eq!(send(), format!("{refused}{other}"));
+            let said = send();
+            assert!(said.ends_with(&format!("{refused}{other}")) && !said.contains("0.8.1"), "{said}");
         }
+    }
+
+    #[test]
+    fn a_failed_job_says_why_and_whether_lez_may_have_the_transaction() {
+        let (svc, world) = setup();
+        let run = |refusal: &str, reverts: Option<String>| {
+            *locked(&world.refusal) = refusal.to_owned();
+            *locked(&world.reverts) = reverts;
+            let r = parsed(&svc.job("t", "Sending", |s, p| {
+                s.lez_for(None, p).send(vec![who(A)], 0, vec![true], vec![], vec![who(0x11)])
+            }));
+            let id = r["result"]["job"].as_u64().unwrap();
+            loop {
+                let job = parsed(&svc.job_status(id))["result"].clone();
+                if job["state"] == "failed" {
+                    return job;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let code = |n: u32| format!("{REFUSED}send_generic_public_transaction: wallet FFI error {n}");
+        // The simulator's reason is asked for, and said in words; its own text is among the technical details.
+        let why = format!("sender {} holds less than the transferred amount 9", crate::account_address(&who(A)));
+        let job = run(&code(26), Some(why.clone()));
+        assert_eq!((job["refusal"]["kind"].as_str(), job["unsure"].as_bool()), (Some("funds"), Some(false)), "{job}");
+        let error = job["error"].as_str().unwrap();
+        assert!(error.starts_with("Not enough LGO. ") && !error.contains("FFI"), "{error}");
+        assert!(job["refusal"]["technical"].as_str().unwrap().contains(&why), "{job}");
+        // Included and refused there: sent, and its outcome is known.
+        let job = run("Failed: included in LEZ block 4, but the program refused it there (ab): null", None);
+        assert_eq!((job["refusal"].clone(), job["unsure"].as_bool()), (Value::Null, Some(false)), "{job}");
+        // No answer: LEZ may have it.
+        let job = run("lez_core: no answer within 180 s (send)", None);
+        assert_eq!((job["refusal"].clone(), job["unsure"].as_bool()), (Value::Null, Some(true)), "{job}");
     }
 
     #[test]
@@ -3467,9 +3566,9 @@ mod tests {
         );
         assert_eq!(roles(&svc)["curator"]["account"], who(B));
         // A role with nothing to leave behind is cleared by a save.
-        let c = svc.change_with("curator", "", true).unwrap();
+        let c = svc.change_with("curator", "", None, true).unwrap();
         assert!(c.ok && !c.warnings.is_empty(), "{c:?}");
-        assert!(svc.change_with("oracle", "", true).unwrap().refusal.starts_with("It has no account now"));
+        assert!(svc.change_with("oracle", "", None, true).unwrap().refusal.starts_with("It has no account now"));
     }
 
     /// What a page asks before it confirms a send: LEZ's fees are read then, and unreadable ones are an answer.
@@ -3600,6 +3699,11 @@ mod tests {
         assert!(e.retry_in_ms > 0 && e.retry_in_ms <= 60_000, "{e:?}");
         let at = crate::timefmt::clock(held.next);
         assert_eq!(e.text, format!("The last 2 posts of this feed failed: no gas again Trying again after {at}."));
+        // The wallet's code stays out of the feed's line.
+        svc.record_posts(&failed(&Unsent::unread("wallet FFI error 8").to_string()));
+        svc.annotate_feeds(&mut status);
+        let e = status.feeds[0].error.clone().unwrap();
+        assert!(e.message.starts_with("LEZ did not answer. ") && !e.text.contains("FFI"), "{}", e.text);
         // A post that goes through ends it.
         svc.record_posts(&[crate::oracle::Posted { feed, price: 5, cost: None, error: None }]);
         svc.annotate_feeds(&mut status);

@@ -9,7 +9,7 @@ through `monero_attestation_module`
 
 | Depends on | For |
 |---|---|
-| `monero_attestation_module` (logos-monero-attestation v0.3.16) | a transaction's inclusion evidence (`evidence(txid)`: the pruned transaction, its Merkle path and header, its height, block hash and confirmations, as borsh); for `forge_header`, its `get_config`, `program_check`, `height` and `block(height)`; for `finalize_headers`, its `get_config`, `program_check` and `push_status`; it brings `monero_node_module` and `tor_module` |
+| `monero_attestation_module` (logos-monero-attestation v0.3.17) | a transaction's inclusion evidence (`evidence(txid)`: the pruned transaction, its Merkle path and header, its height, block hash and confirmations, as borsh); for `forge_header`, its `get_config`, `program_check`, `height` and `block(height)`; for `finalize_headers`, its `get_config`, `program_check` and `push_status`; it brings `monero_node_module` and `tor_module` |
 | `phi_monero_wallet_core_module` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-core-module)) | transaction keys (`revealTxKey`), received outputs (`receivedOutputs`), signed key images (`exportSignedKeyImages`), the reserve's signature (`signMessage`) and its view key (`revealViewKey`), to prove change |
 | `lez_core` | `send_generic_public_transaction` to the program, `get_account_public` for its root and records; `transfer_public` to pay `forge_header`'s throwaway account; `get_fee_state` for `spend_estimate` and `get_transaction` for what a send cost |
 | `phi_monero_wallet_backend` ([marclawclaw's fork](https://github.com/marclawclaw/logos-monero-wallet-backend/tree/automation), optional, called by name: not listed) | the same wallet calls without the password, on the reserve wallet its owner granted `zxmr_module` automation on (see Automation) |
@@ -55,16 +55,16 @@ their strings on the configured network. `u64`s stay numbers.
   fresh (`oracle.auto` or `oracle.prices`; `configure` refuses it too); for the relayer
   while its account has a stake, headers in their challenge window, a push running, an open
   dispute or `autoRelay` / `autoDefend` on, or when any of that cannot be read. A change
-  that leaves markets, vaults, open deposits or redemptions with the account being left is
-  allowed with a warning saying so, and the warning says what stays behind: a
-  change of the user's account says how much zXMR (of which market) stays with the old one
-  (only the old account can redeem or send it; choose it again to act on it), or that the
+  that leaves markets, vaults, open deposits or redemptions, or zXMR, with the account being left is
+  allowed with a warning: what the person has there (markets and vaults by name, zXMR by amount),
+  what they can't do until they switch back, that nothing moves, and which deadlines keep running. It names both accounts by
+  the wallet's label and short address, so pass the wallet's entry for `account` where there is one. It also says when the
   holdings could not be read. An account is accepted only if `lez_core` lists it among the
   wallet's own public accounts (no wallet open: refused, say so) and it can sign (`signer.rs`): a program's
   address, above all the bridge's own, and an account the wallet has no key for are refused with why.
   `unusable_accounts(accounts_json)` says the same of a list, for the app to grey them out. The signers of
   every send are checked too, so a role left on such an account gets a sentence, not the wallet's
-  `wallet FFI error 99`. When the wallet has the keys and still answers 99, the error names `lez_core` as the likely cause:
+  `wallet FFI error 99`. When the wallet has the keys and still answers 99, the error (`unsent.rs`) names `lez_core` as the likely cause:
   Logos's 0.8.1 marks no account as signing (#46), and its version number does not tell it from the build that does. `account` is a hex id or base58
   address, or the entry the LEZ wallet gave through LIP 601's `lez.accounts.select` (`{ ref, kind: "public", label }`, `ref`
   the CAIP-10 account `lez:<LEZ network>:<base58 id>`, the network (testnet, devnet, local, custom) as the app matched it with the wallet's sequencer: another namespace's, a malformed one or a private account is refused); the module
@@ -107,7 +107,7 @@ their strings on the configured network. `u64`s stay numbers.
   socket whose one-time secret `view_endpoint` hands out, behind the same rule. The caveats are Logos's: a
   module with no rule registered is open to every caller (there is none under `logoscore`/`logosctl`, where
   the backend is not loaded), and `core` is the host's own name. `monero_attestation_module`
-  (v0.3.16) has its own table of the same kind: reads are open, `configure` (the relayer's account,
+  (v0.3.17) has its own table of the same kind: reads are open, `configure` (the relayer's account,
   which this module sets) and the Relay and Deploy pages' sends are for `zxmr_module` and
   `zxmr_ui_backend` by name, and the host needs `MONERO_ATTESTATION_ALLOW_HOST=1` on a server
   relayer driven from a shell (the e2e's and the demo's test daemons set it, with the two above).
@@ -388,13 +388,18 @@ maps the contract onto them):
   does not parse fails at once as before; otherwise it answers
   `{ ok: true, result: <job> }` in milliseconds, and `job_status(job)` reads the job:
   `{ job, kind, label, state (queued|running|done|failed), text, step, ahead,
-  queuedAt, startedAt, finishedAt, elapsedMs, result, error, sent, txs }`. `sent` is
+  queuedAt, startedAt, finishedAt, elapsedMs, result, error, refusal, sending, unsure, sent, txs }`.
+  `refusal` is null, or `{ kind, cause, text, technical }` when the job failed on a transaction that was not
+  sent (`unsent.rs`): `cause` and `text` say why and what to do, `technical` is the wallet's code with the
+  simulator's own message, and `kind` is "funds" when the account holds too little. `error` is then the cause
+  and the text. `sending` says the job got as far as its LEZ transaction, and `unsure` that LEZ may have taken
+  one although the send failed. `sent` is
   the state of the job's LEZ transactions in one phrase once they are in a block
   and what they cost ("Included in LEZ block 1234, fee 0.0268 LGO", "Included in LEZ blocks 7 and 9,
   fees 0.0536 LGO"; without LEZ's receipts "fee at most 0.0268 LGO", the most offered; "" until then)
   and `txs` the hashes, blocks and fees. Every send is worded by the states of a LEZ
-  transaction: *sending* (before it is accepted), *refused* ("Refused by LEZ,
-  nothing was sent: …"), *sent* (accepted, not yet in a block), *not included*
+  transaction: *sending* (before it is accepted), *refused* ("Not enough LGO. …
+  This transaction was not sent and cost nothing."), *sent* (accepted, not yet in a block), *not included*
   ("Sent, but not included in a LEZ block in time: it may still be included"),
   *included* ("Included in LEZ block N") and *failed* ("Failed: included in LEZ
   block N, but the program refused it there"). `text` is the
@@ -670,7 +675,7 @@ since the official catalogue does not have the fork), then those two (no catalog
 
 ```sh
 nix build .#lgx-portable -o zxmr-lgx
-nix build 'github:marclawclaw/logos-monero-attestation/69033fbbca834c8673049aa67d3b5f8957f56ac4?dir=module#lgx-portable' -o att-lgx
+nix build 'github:marclawclaw/logos-monero-attestation/368653aebc73e23b4b68ce8186d1064e132ebe98?dir=module#lgx-portable' -o att-lgx
 CATALOGS=https://raw.githubusercontent.com/marclawclaw/logos-modules/main/logos-repo.json \
 CATALOG_DOWNLOADS="marclawclaw-modules:phi_monero_wallet_core_module:0.3.0 marclawclaw-modules:lez_core:0.8.1" \
 PACKAGES= ATTESTATION_LGX=$(echo att-lgx/*.lgx) ZXMR_LGX=$(echo zxmr-lgx/*.lgx) e2e/logosctl.sh
@@ -686,7 +691,7 @@ four guests and `zxmr_smoke` built by `../tools/lez-build.sh` and cached
 running, is the local demo: `../tools/demo-up.sh` ([../docs/demo.md](../docs/demo.md)).
 
 `flake.nix` takes `monero_attestation_module` from
-`github:marclawclaw/logos-monero-attestation/69033fbbca834c8673049aa67d3b5f8957f56ac4?dir=module`, its
+`github:marclawclaw/logos-monero-attestation/368653aebc73e23b4b68ce8186d1064e132ebe98?dir=module`, its
 builder, `monero_node_module` and `lez_core` following this flake's. It adds
 `tor_module` to the module's dependencies for bundling (`configFor`;
 `tor_module` follows `monero_node_module`'s): the node module needs it but its

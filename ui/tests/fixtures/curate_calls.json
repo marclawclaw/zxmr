@@ -16453,6 +16453,736 @@
     }
   },
   "operate_view": {
+    "[{\"account\":\"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c\",\"amount\":\"2400\",\"collateral\":0,\"market\":6}]": {
+      "markets": {
+        "1": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            },
+            {
+              "index": 1,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL, or 10.00 LGO.",
+          "line": "",
+          "vault": null
+        },
+        "5": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        },
+        "6": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 10.00 LGO.",
+          "line": "Approved, up to 1,000 XMR each",
+          "vault": null
+        },
+        "8": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        }
+      },
+      "vaults": {},
+      "liquidated": {},
+      "register": {
+        "market": 6,
+        "index": 0,
+        "minimum": "10000000000",
+        "minimumText": "10.00 LGO",
+        "reason": "",
+        "limit": {
+          "text": "Your vault can take up to 3.3287 XMR: the least of the market's limit per operator (1,000) and what your collateral covers (3.3287).",
+          "warning": "",
+          "backs": "3328710124826",
+          "cap": "1000000000000000",
+          "covers": "3328710124826"
+        }
+      }
+    },
+    "[{\"account\":\"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c\",\"amount\":\"\",\"collateral\":0,\"fee\":\"27000000\",\"held\":\"2400000000000\",\"market\":6}]": {
+      "markets": {
+        "1": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            },
+            {
+              "index": 1,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL, or 10.00 LGO.",
+          "line": "",
+          "vault": null
+        },
+        "5": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        },
+        "6": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 10.00 LGO.",
+          "line": "Approved, up to 1,000 XMR each",
+          "vault": null
+        },
+        "8": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        }
+      },
+      "vaults": {},
+      "liquidated": {},
+      "register": {
+        "market": 6,
+        "index": 0,
+        "minimum": "10000000000",
+        "minimumText": "10.00 LGO",
+        "reason": "",
+        "limit": {
+          "text": "This market lets one operator back at most 1,000 XMR.",
+          "warning": "",
+          "backs": null,
+          "cap": "1000000000000000",
+          "covers": null
+        }
+      }
+    },
+    "[{\"account\":\"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c\",\"amount\":\"100\",\"collateral\":0,\"fee\":\"27000000\",\"held\":\"2400000000000\",\"market\":6}]": {
+      "markets": {
+        "1": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            },
+            {
+              "index": 1,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL, or 10.00 LGO.",
+          "line": "",
+          "vault": null
+        },
+        "5": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        },
+        "6": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 10.00 LGO.",
+          "line": "Approved, up to 1,000 XMR each",
+          "vault": null
+        },
+        "8": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        }
+      },
+      "vaults": {},
+      "liquidated": {},
+      "register": {
+        "market": 6,
+        "index": 0,
+        "minimum": "10000000000",
+        "minimumText": "10.00 LGO",
+        "reason": "",
+        "limit": {
+          "text": "Your vault can take up to 0.1387 XMR: the least of the market's limit per operator (1,000) and what your collateral covers (0.1387).",
+          "warning": "",
+          "backs": "138696255201",
+          "cap": "1000000000000000",
+          "covers": "138696255201"
+        }
+      }
+    },
+    "[{\"account\":\"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c\",\"amount\":\"5000\",\"collateral\":0,\"fee\":\"27000000\",\"held\":\"2400000000000\",\"market\":6}]": {
+      "markets": {
+        "1": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            },
+            {
+              "index": 1,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL, or 10.00 LGO.",
+          "line": "",
+          "vault": null
+        },
+        "5": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        },
+        "6": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 10.00 LGO.",
+          "line": "Approved, up to 1,000 XMR each",
+          "vault": null
+        },
+        "8": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        }
+      },
+      "vaults": {},
+      "liquidated": {},
+      "register": {
+        "market": 6,
+        "index": 0,
+        "minimum": "10000000000",
+        "minimumText": "10.00 LGO",
+        "reason": "",
+        "limit": {
+          "text": "Your vault can take up to 6.9348 XMR: the least of the market's limit per operator (1,000) and what your collateral covers (6.9348).",
+          "warning": "",
+          "backs": "6934812760055",
+          "cap": "1000000000000000",
+          "covers": "6934812760055"
+        }
+      }
+    },
+    "[{\"account\":\"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c\",\"amount\":\"2400\",\"collateral\":0,\"fee\":\"27000000\",\"held\":\"2400000000000\",\"market\":6}]": {
+      "markets": {
+        "1": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            },
+            {
+              "index": 1,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL, or 10.00 LGO.",
+          "line": "",
+          "vault": null
+        },
+        "5": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        },
+        "6": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 10.00 LGO.",
+          "line": "Approved, up to 1,000 XMR each",
+          "vault": null
+        },
+        "8": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        }
+      },
+      "vaults": {},
+      "liquidated": {},
+      "register": {
+        "market": 6,
+        "index": 0,
+        "minimum": "10000000000",
+        "minimumText": "10.00 LGO",
+        "reason": "You hold 2,400 LGO; locking 2,400 LGO leaves too little for the fee (about 0.027 LGO). Lock at most 2,399.95 LGO, or add LGO to this account.",
+        "limit": {
+          "text": "Your vault can take up to 3.3287 XMR: the least of the market's limit per operator (1,000) and what your collateral covers (3.3287).",
+          "warning": "",
+          "backs": "3328710124826",
+          "cap": "1000000000000000",
+          "covers": "3328710124826"
+        }
+      }
+    },
+    "[{\"account\":\"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c\",\"amount\":\"0.0000000001\",\"collateral\":0,\"fee\":\"27000000\",\"held\":\"2400000000000\",\"market\":6}]": {
+      "markets": {
+        "1": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            },
+            {
+              "index": 1,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL, or 10.00 LGO.",
+          "line": "",
+          "vault": null
+        },
+        "5": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        },
+        "6": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 10.00 LGO.",
+          "line": "Approved, up to 1,000 XMR each",
+          "vault": null
+        },
+        "8": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        }
+      },
+      "vaults": {},
+      "liquidated": {},
+      "register": {
+        "market": 6,
+        "index": 0,
+        "minimum": "10000000000",
+        "minimumText": "10.00 LGO",
+        "reason": "",
+        "limit": {
+          "text": "This market lets one operator back at most 1,000 XMR.",
+          "warning": "",
+          "backs": null,
+          "cap": "1000000000000000",
+          "covers": null
+        }
+      }
+    },
+    "[{\"account\":\"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c\",\"amount\":\"5\",\"collateral\":0,\"fee\":\"27000000\",\"held\":\"2400000000000\",\"market\":6}]": {
+      "markets": {
+        "1": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            },
+            {
+              "index": 1,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL, or 10.00 LGO.",
+          "line": "",
+          "vault": null
+        },
+        "5": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        },
+        "6": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 10.00 LGO.",
+          "line": "Approved, up to 1,000 XMR each",
+          "vault": null
+        },
+        "8": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        }
+      },
+      "vaults": {},
+      "liquidated": {},
+      "register": {
+        "market": 6,
+        "index": 0,
+        "minimum": "10000000000",
+        "minimumText": "10.00 LGO",
+        "reason": "Lock at least 10.00 LGO: the curator's minimum for LGO (native) in market 6.",
+        "limit": {
+          "text": "Your vault can take up to 0.0069 XMR: the least of the market's limit per operator (1,000) and what your collateral covers (0.0069).",
+          "warning": "",
+          "backs": "6934812760",
+          "cap": "1000000000000000",
+          "covers": "6934812760"
+        }
+      }
+    },
+    "[{\"account\":\"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c\",\"amount\":\"1\",\"collateral\":1,\"fee\":\"27000000\",\"held\":\"2400000000000\",\"market\":1}]": {
+      "markets": {
+        "1": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            },
+            {
+              "index": 1,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL, or 10.00 LGO.",
+          "line": "",
+          "vault": null
+        },
+        "5": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        },
+        "6": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 10.00 LGO.",
+          "line": "Approved, up to 1,000 XMR each",
+          "vault": null
+        },
+        "8": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        }
+      },
+      "vaults": {},
+      "liquidated": {},
+      "register": {
+        "market": 1,
+        "index": 1,
+        "minimum": "10000000000",
+        "minimumText": "10.00 LGO",
+        "reason": "Lock at least 10.00 LGO: the curator's minimum for LGO (native) in market 1.",
+        "limit": {
+          "text": "Your vault can take up to 0.0014 XMR: the least of the market's limit per operator (1,000) and what your collateral covers (0.0014).",
+          "warning": "",
+          "backs": "1386962552",
+          "cap": "1000000000000000",
+          "covers": "1386962552"
+        }
+      }
+    },
+    "[{\"account\":\"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c\",\"amount\":\"\",\"collateral\":1,\"market\":1}]": {
+      "markets": {
+        "1": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            },
+            {
+              "index": 1,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL, or 10.00 LGO.",
+          "line": "",
+          "vault": null
+        },
+        "5": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        },
+        "6": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 10.00 LGO.",
+          "line": "Approved, up to 1,000 XMR each",
+          "vault": null
+        },
+        "8": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        }
+      },
+      "vaults": {},
+      "liquidated": {},
+      "register": {
+        "market": 1,
+        "index": 1,
+        "minimum": "10000000000",
+        "minimumText": "10.00 LGO",
+        "reason": "",
+        "limit": {
+          "text": "This market lets one operator back at most 1,000 XMR.",
+          "warning": "",
+          "backs": null,
+          "cap": "1000000000000000",
+          "covers": null
+        }
+      }
+    },
+    "[{\"account\":\"5b9c1f0e3d2a47868b6f0c9d1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c\",\"amount\":\"\",\"collateral\":1,\"fee\":\"27000000\",\"held\":\"2400000000000\",\"market\":1}]": {
+      "markets": {
+        "1": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            },
+            {
+              "index": 1,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL, or 10.00 LGO.",
+          "line": "",
+          "vault": null
+        },
+        "5": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        },
+        "6": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "10000000000",
+              "text": "10.00 LGO"
+            }
+          ],
+          "minimumsText": "At least 10.00 LGO.",
+          "line": "Approved, up to 1,000 XMR each",
+          "vault": null
+        },
+        "8": {
+          "minimums": [
+            {
+              "index": 0,
+              "raw": "1000000000",
+              "text": "1,000 USDL"
+            }
+          ],
+          "minimumsText": "At least 1,000 USDL.",
+          "line": "",
+          "vault": null
+        }
+      },
+      "vaults": {},
+      "liquidated": {},
+      "register": {
+        "market": 1,
+        "index": 1,
+        "minimum": "10000000000",
+        "minimumText": "10.00 LGO",
+        "reason": "",
+        "limit": {
+          "text": "This market lets one operator back at most 1,000 XMR.",
+          "warning": "",
+          "backs": null,
+          "cap": "1000000000000000",
+          "covers": null
+        }
+      }
+    },
     "[{\"account\":\"73e29454bd930074942b1784b43dc4a57a669751871b38c92f2c7293e06a9720\"}]": {
       "markets": {
         "1": {

@@ -2,11 +2,11 @@
 //! the wallet makes the program's accounts there), and ones it holds no key of. Asked when a role's account is
 //! chosen, and again before a send: what the wallet answers to a send it cannot sign is only `wallet FFI error 99`.
 //! That code has another known cause, a `lez_core` build without upstream's mention-authorize fix (#46), which
-//! [`explained`] names: an account that passes here is never blamed for it.
+//! `unsent.rs` names: an account that passes here is never blamed for it.
 
 use monero_attestation_types::loader::program_header;
 
-use crate::{account_short, verify, wallet_refused_with, AccountId, Lez, Result};
+use crate::{account_short, verify, AccountId, Lez, Result};
 
 /// Why a role cannot act as `account`, in a sentence; `None` when nothing says it cannot, an error when LEZ or the
 /// wallet did not answer. `bridge` is the configured program's id (hex). An account LEZ has nothing of is no program:
@@ -39,17 +39,4 @@ pub fn check<'a>(lez: &impl Lez, signers: impl IntoIterator<Item = &'a str>) -> 
         return Err(format!("Nothing was sent as {}. {why} Choose another account for this role.", account_short(id)));
     }
     Ok(())
-}
-
-/// The wallet's refusal of a send whose signers passed [`check`], with its likely cause when the code is 99. That is
-/// the wallet's general error, but LEZ and the wallet have just answered for the signers, and the 0.8.1 in Logos's
-/// catalogue gets it for every send: it marks no account as signing, under the version number of the build that does.
-pub fn explained(error: String) -> String {
-    if !wallet_refused_with(&error, "99") {
-        return error;
-    }
-    format!(
-        "{error}. The wallet has this account's key, so the likely cause is the installed lez_core: Logos's 0.8.1 \
-         cannot sign zXMR's transactions. Update it to 0.8.2 once Logos releases it."
-    )
 }
