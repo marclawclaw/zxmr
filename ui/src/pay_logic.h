@@ -23,25 +23,25 @@ QString firstTxid(const QJsonValue &txids);
 // A transaction key as monero.wallet.tx_key gives it: hex, 32 bytes or more in 32-byte keys.
 bool isTxKey(const QString &key);
 
-// Before preparing: is a wallet open on the bridge's network, and if not, how to get one.
+// The wallets a deposit may be paid from, for `payWalletsJson`: { state: "ok" | "failed", error, wallets:
+// [{ name, label, open, last, reason, opening, closes }] }. `reserves` is zxmrvault::reserveWallets' answer, `reserve` the
+// vault's address: its own wallet is listed with the `reason` it cannot pay. The wallet backend holds one wallet open
+// at a time, so a closed one names the open wallet it `closes`, and `opening` says so; `openOnDuty`: the open one signs a vault's duties for
+// the node. `last` is the wallet paid from before. None is chosen here: the person does that.
+QJsonObject payWallets(const QJsonObject &reserves, const QString &reserve, bool openOnDuty, const QString &last);
+
+// Before preparing: may `wallet`, the one the person chose, pay now. `wallets` is payWallets' answer.
 struct WalletChoice {
     enum Kind {
-        Ready,         // a wallet is open (ready or syncing) on `network`
-        Unlock,        // raise monero.wallet.unlock { wallet }
-        Manage,        // none or several to choose from: raise monero.accounts.manage
-        WrongNetwork,  // the open wallet is on another network
-        Unavailable    // phi_monero_wallet_backend did not answer
+        Ready,   // it is open
+        Unlock,  // no wallet is open: raise monero.wallet.unlock { wallet }
+        Switch,  // another is open: the wallet app refuses to unlock a second, so the person switches there
+        Refused  // `why`
     };
     Kind kind;
-    QString wallet;  // the open one (Ready, WrongNetwork) or the one to unlock (Unlock)
     QString why;
 };
-
-// `status` is wallet_status()'s reply, `wallets` list_wallets()'s, `network` the bridge's
-// (mainnet, stagenet, testnet or regtest, the wallet backend's names too). `preferred`, if not
-// empty, is the wallet the person picked before.
-WalletChoice chooseWallet(const QJsonObject &status, const QJsonObject &wallets, const QString &network,
-                          const QString &preferred);
+WalletChoice chooseWallet(const QJsonObject &wallets, const QString &wallet);
 
 // What a review_send answer means for the payment. `ok`/`txids`/`error` are the intent's answer;
 // `sendStatus` is send_status(requestId) read after a refusal (ignored when ok).
@@ -59,18 +59,35 @@ struct ReviewOutcome {
     bool cancel = false;
 };
 
-// How deep the attestation has a payment, from monero_attestation_module's evidence(txid).
-struct Depth {
-    bool ready = false;      // the proof can be sent
-    int confirmations = -1;  // -1: in no Monero block yet, or not known (`why`)
-    QString why;             // why the node could not say; "" when it could
-};
-
-// `reply` is evidence's { ok, result: { attested: { confirmations } | null, attestedError? } | error }, `needed` the
-// market's confirmations. A module with no attestation configured says nothing of `attested`: the
-// proof is then the only way to find out, so it is ready.
-Depth depthOf(bool answered, const QJsonObject &reply, int needed);
-
 ReviewOutcome afterReview(bool ok, const QJsonValue &txids, const QString &error, const QJsonObject &sendStatus);
+
+// Why the wallet app did not do what it was asked, from an intent's `error`, as the end of a sentence.
+QString walletProblem(const QString &error);
+
+// Where a payment stands, from monero_attestation_module's evidence(txid).
+struct Payment {
+    QString error;      // why it could not be read; the rest is then unknown
+    bool inBlock = false;
+    qint64 height = 0;  // its Monero block
+    int monero = 0;     // its confirmations on the Monero node
+    int counted = 0;    // its confirmations on the attested chain: what the program counts
+};
+Payment paymentOf(bool answered, const QJsonObject &reply);
+
+// What the person is told of it: two lines and why the second trails the first.
+struct Progress {
+    bool ready = false;  // the program would take the proof
+    QString monero;      // "Block 1692 · 5 confirmations"
+    QString counted;     // "2 of 3 · ready in about 1 min"
+    QString hint;
+};
+// The heights above the attested tip whose headers say when the payment has `needed` confirmations (at most as many
+// as monero_attestation_module's headers() takes). A relayer that catches up claims the lower ones first.
+// `attestation` is its attestation() reply.
+struct Heights { qint64 from, to; };
+Heights heightsOf(const Payment &payment, int needed, const QJsonObject &attestation);
+// `headers` is that module's reply for those heights (it or `attestation` may be empty: then no time is said), `now` ms.
+Progress progressOf(const Payment &payment, int needed, const QString &network, const QJsonObject &attestation,
+                    const QJsonObject &headers, qint64 now);
 
 }  // namespace zxmrpay

@@ -418,6 +418,15 @@ pub fn liquidations(records: &Records, env: &Env) -> Value {
     Value::Object(out)
 }
 
+/// When the payouts of every liquidated vault start ([`payouts`]), by vault, with zXMR issued or none: a deposit
+/// paid to one cannot be proven before.
+pub fn all_payouts(records: &Records, env: &Env) -> Value {
+    let liquidated = records.vaults.iter().filter(|v| liquidation(v).is_some());
+    Value::Object(
+        liquidated.filter_map(|v| Some((v.id.to_string(), payouts(records.market(v.market)?, v, env.now)))).collect(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -431,6 +440,17 @@ mod tests {
             "cap_per_xmr": if capped { json!("5") } else { Value::Null },
             "stake_drawn": "0", "stake_left": "0", "reporter": null, "swept": false, "stake_pending": false } });
         records_of(&f)
+    }
+
+    #[test]
+    fn a_vault_with_nothing_issued_says_when_its_payouts_start() {
+        let env = env_of(&fixture());
+        let mut records = liquidated_fixture("Settled", true, env.now);
+        records.vaults.iter_mut().find(|v| v.id == 4).unwrap().issued = 0;
+        assert_eq!(liquidations(&records, &env)["4"], Value::Null);
+        let all = all_payouts(&records, &env);
+        assert_eq!(all["4"]["state"], "reports_open");
+        assert_eq!(all.as_object().unwrap().len(), records.vaults.iter().filter(|v| liquidation(v).is_some()).count());
     }
 
     #[test]

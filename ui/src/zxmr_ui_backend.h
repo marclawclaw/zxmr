@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <map>
+#include <set>
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -9,6 +10,7 @@
 #include <QString>
 #include <QTimer>
 
+#include "pay_logic.h"
 #include "payout_logic.h"
 #include "read_logic.h"
 #include "select_logic.h"
@@ -28,12 +30,13 @@ class ZxmrUiBackend : public ZxmrUiSimpleSource,
 {
 public:
     void payDeposit(QString orderJson) override;
-    void proveTxid(QString orderJson, QString txid) override;
-    void askTxKey() override;
+    void cancelPay() override;
+    void listPayWallets(QString reserve, QString network) override;
+    void usePayment(QString orderJson, QString txid, QString txKey) override;
+    void cancelProve(qulonglong deposit) override;
     void prove(qulonglong deposit) override;
     void forgetProof(qulonglong deposit) override;
     void keepProofs(QString program) override;
-    void proveWithKey(QString orderJson, QString txid, QString txKey) override;
     void checkSend() override;
     void dismissPay() override;
     void payRedemption(QString orderJson) override;
@@ -81,10 +84,16 @@ private:
     // An intent's answer: ok, its data, or its error (intents_module's: cancelled, bad_request,
     // failed, unavailable, not_declared, timeout).
     using Answer = std::function<void(bool ok, const QJsonObject &data, const QString &error)>;
-    void ask(const QString &intent, const QJsonObject &params, Answer answer);
+    // Gives the request's number. `withinMs`: withdrawn after that, answered `timeout` (0: never).
+    quint64 ask(const QString &intent, const QJsonObject &params, Answer answer, int withinMs = 0);
     void fetchResult(const QString &handle);
-    struct Pending { QString receipt; Answer answer; QString intent; };
+    void cancelRequest(const QString &handle, const QString &receipt);
+    // Take a request back: its answer never comes. False if it was answered, or never made.
+    bool withdraw(quint64 ask);
+    struct Pending { QString receipt; Answer answer; QString intent; quint64 id; };
     std::map<QString, Pending> m_asks;
+    std::set<quint64> m_openAsks;
+    quint64 m_askSeq = 0;
 
     // A zxmr_module call that is a background job (job_logic.h): `start` makes the call and gives
     // its reply to the callback it is handed (answered, { ok, result | error }); then job_status is
@@ -98,29 +107,35 @@ private:
     void followJob(const JobStart &start, const JobCurrent &current, const JobNote &note, const JobReply &done);
     void pollJob(qulonglong job, int failedPolls, const JobCurrent &current, const JobNote &note, const JobReply &done);
 
-    // The pay flow, one at a time: it ends when the wallet app has shared the payment's key.
+    // The pay flow, one at a time: it ends when the wallet app has sent the payment.
     struct Order { qulonglong deposit = 0; QString reserve, amount, network, wallet, program; int confirmations = 0; };
     bool readOrder(const QString &orderJson, Order *order) const;
     bool busy() const;
-    void publish(const QString &step, const QString &state, const QString &error = QString(),
-                 const QString &note = QString());
-    void unlockThenPrepare();
+    void publish(const QString &step, const QString &state, const QString &error = QString());
+    QJsonObject readPayWallets(const QString &reserve, const QString &network, bool duties);
+    void openThenPrepare();
+    void askSwitch();
+    void awaitSwitch(quint64 flow, qint64 until);
     void prepareSend();
     void reviewed(bool ok, const QJsonObject &data, const QString &error);
-    void askKey();
+    QString m_lastPayWallet;
 
-    // The proofs of payments, by deposit: each waits until the attestation has the payment deep enough,
-    // then is sent. Any number at a time, beside a payment. `flow` tells an answer to an older one.
-    struct Proof { Order order; QString txid, key; quint64 flow = 0; };
+    // The payments to prove, by deposit: each is followed until it is proven, which the person does once the
+    // attestation has it deep enough. Any number at a time, beside a payment. `flow` tells an answer to an older one; `ask` is the request
+    // for the key.
+    struct Proof { Order order; QString txid, key; quint64 flow = 0, ask = 0; zxmrpay::Progress progress; };
     std::map<qulonglong, Proof> m_proofs;
     quint64 m_proofFlow = 0;
     QJsonObject m_proofsShown;
-    void startProof(const Order &order, const QString &txid, const QString &key);
-    bool isProof(qulonglong deposit, quint64 flow) const;
+    void track(const Order &order, const QString &txid, const QString &key);
+    Proof *proofOf(qulonglong deposit, quint64 flow);
+    void dropProof(qulonglong deposit);
     bool isProving(qulonglong deposit) const;
     void publishProof(const Proof &proof, const QString &step, const QString &state, const QString &error = QString(),
-                      const QString &note = QString(), int confirmations = -1);
-    void awaitDepth(const Proof &proof);
+                      const QString &note = QString());
+    void readProgress(qulonglong deposit, quint64 flow);
+    void showProgress(qulonglong deposit, quint64 flow, const zxmrpay::Payment &payment, const QJsonObject &attestation,
+                      const QJsonObject &headers);
     void proveNow(const Proof &proof);
 
     // Paying a redemption, one at a time.
@@ -197,7 +212,9 @@ private:
     void probeLezWallet();
 
     Order m_order;
-    QString m_state, m_requestId, m_txid;
+    QString m_step, m_state, m_requestId;
+    // The request the person is answering in the wallet app.
+    quint64 m_ask = 0;
     // Each flow's number: an answer to an older one is dropped.
     quint64 m_flow = 0;
 };

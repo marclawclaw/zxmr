@@ -39,41 +39,38 @@ private slots:
         QVERIFY(!isTxKey(QString()));
     }
 
-    void an_open_wallet_on_the_network_is_used() {
-        const auto c = chooseWallet(obj(R"({"ok":true,"state":"syncing","wallet":"w1","network":"stagenet"})"), {},
-                                    QStringLiteral("stagenet"), {});
-        QCOMPARE(c.kind, WalletChoice::Ready);
-        QCOMPARE(c.wallet, QStringLiteral("w1"));
-    }
+    // Issue 66: the vault's reserve is open, and the person pays from another wallet.
+    void the_wallets_to_pay_from() {
+        const auto reserves = obj(R"({"state":"ok","error":"","open":"reserve","wallets":[
+            {"name":"reserve","label":"Vault 4","address":"4A","open":true},
+            {"name":"depositor","label":"","address":"4B","open":false}]})");
+        const auto w = payWallets(reserves, QStringLiteral("4A"), true, QStringLiteral("depositor"));
+        QCOMPARE(w.value("state").toString(), QStringLiteral("ok"));
+        const auto reserve = w.value("wallets").toArray().at(0).toObject(), depositor = w.value("wallets").toArray().at(1).toObject();
+        QCOMPARE(reserve.value("reason").toString(), QStringLiteral("This is the vault's reserve: paying from it to itself does nothing."));
+        QCOMPARE(reserve.value("opening").toString(), QString());
+        QCOMPARE(depositor.value("reason").toString(), QString());
+        QVERIFY(depositor.value("last").toBool());
+        QCOMPARE(depositor.value("opening").toString(),
+                 QStringLiteral("Opening depositor closes reserve; the vault's duties wait until you reopen it."));
+        // The open wallet signs no duties: it is only closed.
+        QCOMPARE(payWallets(reserves, QStringLiteral("4A"), false, {}).value("wallets").toArray().at(1).toObject().value("opening").toString(),
+                 QStringLiteral("Opening depositor closes reserve."));
 
-    void an_open_wallet_on_another_network_is_refused() {
-        const auto c = chooseWallet(obj(R"({"ok":true,"state":"ready","wallet":"w1","network":"mainnet"})"), {},
-                                    QStringLiteral("stagenet"), {});
-        QCOMPARE(c.kind, WalletChoice::WrongNetwork);
-        QVERIFY(c.why.contains(QStringLiteral("mainnet")));
-    }
-
-    void the_one_wallet_on_the_network_is_unlocked() {
-        const auto wallets = obj(R"({"ok":true,"wallets":[
-            {"name":"main","network":"mainnet"},{"name":"test","network":"stagenet"},
-            {"name":"watch","network":"stagenet","viewOnly":true}]})");
-        const auto none = obj(R"({"ok":true,"state":"no_wallet","wallet":""})");
-        auto c = chooseWallet(none, wallets, QStringLiteral("stagenet"), {});
-        QCOMPARE(c.kind, WalletChoice::Unlock);
-        QCOMPARE(c.wallet, QStringLiteral("test"));
-        // None on the network, or several: the person chooses in the wallet app.
-        QCOMPARE(chooseWallet(none, wallets, QStringLiteral("testnet"), {}).kind, WalletChoice::Manage);
-        const auto two = obj(R"({"wallets":[{"name":"a","network":"regtest"},{"name":"b","network":"regtest"}]})");
-        QCOMPARE(chooseWallet(none, two, QStringLiteral("regtest"), {}).kind, WalletChoice::Manage);
-        c = chooseWallet(none, two, QStringLiteral("regtest"), QStringLiteral("b"));
-        QCOMPARE(c.kind, WalletChoice::Unlock);
-        QCOMPARE(c.wallet, QStringLiteral("b"));
-    }
-
-    void no_backend_is_unavailable() {
-        QCOMPARE(chooseWallet({}, {}, QStringLiteral("regtest"), {}).kind, WalletChoice::Unavailable);
-        QCOMPARE(chooseWallet(obj(R"({"ok":false,"error":"x"})"), {}, QStringLiteral("regtest"), {}).kind,
-                 WalletChoice::Unavailable);
+        // The wallet app refuses to unlock a second wallet: with none open it is asked to.
+        QCOMPARE(chooseWallet(w, QStringLiteral("depositor")).kind, WalletChoice::Switch);
+        const auto closed = obj(R"({"state":"ok","error":"","open":"","wallets":[{"name":"depositor","label":"","address":"4B","open":false}]})");
+        QCOMPARE(chooseWallet(payWallets(closed, QStringLiteral("4A"), false, {}), QStringLiteral("depositor")).kind, WalletChoice::Unlock);
+        // The open one is never taken for the person's choice.
+        QCOMPARE(chooseWallet(w, {}).kind, WalletChoice::Refused);
+        QCOMPARE(chooseWallet(w, QStringLiteral("gone")).kind, WalletChoice::Refused);
+        const auto own = chooseWallet(w, QStringLiteral("reserve"));
+        QCOMPARE(own.kind, WalletChoice::Refused);
+        QVERIFY(own.why.contains(QStringLiteral("reserve")));
+        QCOMPARE(chooseWallet(payWallets(reserves, QStringLiteral("4C"), true, {}), QStringLiteral("reserve")).kind, WalletChoice::Ready);
+        const auto none = chooseWallet(payWallets(obj(R"({"state":"failed","error":"no answer"})"), {}, false, {}), QStringLiteral("a"));
+        QCOMPARE(none.kind, WalletChoice::Refused);
+        QVERIFY(none.why.contains(QStringLiteral("no answer")));
     }
 
     void a_broadcast_gives_its_txid() {
@@ -115,32 +112,99 @@ private slots:
     }
 
     // The proof waits until the attestation has the payment as deep as the market asks.
-    void the_proof_waits_for_the_confirmations() {
+    void a_payments_depth() {
         // In the pool, then in a block LEZ hasn't yet, then each block that counts.
-        Depth d = depthOf(true, obj(R"({"ok":false,"error":"monero: the transaction is not in a block yet"})"), 3);
-        QVERIFY(!d.ready);
-        QCOMPARE(d.confirmations, -1);
-        QVERIFY(d.why.isEmpty());
-        d = depthOf(true, obj(R"({"ok":true,"result":{"attested":null,"attestedError":"the attestation does not place it: UnknownBlock"}})"), 3);
-        QVERIFY(!d.ready);
-        QCOMPARE(d.confirmations, 0);
-        QVERIFY(d.why.isEmpty());
-        // Refused for anything else, it says so.
-        d = depthOf(true, obj(R"({"ok":true,"result":{"attested":null,"attestedError":"lez_core did not answer"}})"), 3);
-        QVERIFY(!d.ready);
-        QCOMPARE(d.why, QStringLiteral("lez_core did not answer"));
-        d = depthOf(true, obj(R"({"ok":true,"result":{"attested":{"confirmations":2}}})"), 3);
-        QVERIFY(!d.ready);
-        QCOMPARE(d.confirmations, 2);
-        QVERIFY(depthOf(true, obj(R"({"ok":true,"result":{"attested":{"confirmations":3}}})"), 3).ready);
-        // No answer, or another error: it says why and keeps waiting.
-        d = depthOf(false, {}, 3);
-        QVERIFY(!d.ready && !d.why.isEmpty());
-        d = depthOf(true, obj(R"({"ok":false,"error":"the node is syncing"})"), 3);
-        QVERIFY(!d.ready);
-        QCOMPARE(d.why, QStringLiteral("the node is syncing"));
+        Payment p = paymentOf(true, obj(R"({"ok":false,"error":"monero: the transaction is not in a block yet"})"));
+        QVERIFY(!p.inBlock && p.error.isEmpty());
+        p = paymentOf(true, obj(R"({"ok":true,"result":{"height":1692,"confirmations":1,"attested":null,"attestedError":"the attestation does not place it: UnknownBlock"}})"));
+        QVERIFY(p.inBlock && p.error.isEmpty());
+        QCOMPARE(p.height, 1692);
+        QCOMPARE(p.monero, 1);
+        QCOMPARE(p.counted, 0);
+        p = paymentOf(true, obj(R"({"ok":true,"result":{"height":1692,"confirmations":5,"attested":{"confirmations":2}}})"));
+        QCOMPARE(p.monero, 5);
+        QCOMPARE(p.counted, 2);
+        // Refused for anything else, or no answer, it says so.
+        QCOMPARE(paymentOf(true, obj(R"({"ok":true,"result":{"attested":null,"attestedError":"lez_core did not answer"}})")).error,
+                 QStringLiteral("lez_core did not answer"));
+        QCOMPARE(paymentOf(true, obj(R"({"ok":false,"error":"the node is syncing"})")).error, QStringLiteral("the node is syncing"));
+        QVERIFY(!paymentOf(false, {}).error.isEmpty());
         // No attestation to ask: the proof itself finds out.
-        QVERIFY(depthOf(true, obj(R"({"ok":true,"result":{}})"), 3).ready);
+        QCOMPARE(paymentOf(true, obj(R"({"ok":true,"result":{"height":1,"confirmations":3}})")).counted, 3);
+    }
+
+    // Issue 67's two lines. Times are milliseconds; a window is 5 min.
+    void what_is_said_of_a_payment() {
+        const qint64 now = 1767351600000;
+        const auto root = obj(R"({"ok":true,"result":{"config":{"second":1000,"pow":{"FraudProof":{"challenge_window":300000}}},"stalls":{"advanced_at":1767351000000}}})");
+        const auto said = [&](int monero, int counted, const QJsonObject &headers) {
+            Payment p;
+            p.inBlock = true;
+            p.height = 1692;
+            p.monero = monero;
+            p.counted = counted;
+            return progressOf(p, 3, QStringLiteral("regtest"), root, headers, now);
+        };
+        const auto pushed = [&](qint64 height, qint64 claimed, qint64 ends) {
+            return QJsonObject{{"height", height}, {"block", QJsonValue()},
+                               {"claims", QJsonArray{QJsonObject{{"claimedAt", claimed}, {"windowEndsAt", ends}}}}};
+        };
+        const auto unpushed = [](qint64 height) { return QJsonObject{{"height", height}, {"block", QJsonValue()}, {"claims", QJsonArray{}}}; };
+        const auto reply = [](const QJsonArray &a) { return QJsonObject{{"ok", true}, {"result", a}}; };
+
+        Progress s = progressOf({}, 3, QStringLiteral("regtest"), {}, {}, now);
+        QVERIFY(!s.ready);
+        QCOMPARE(s.monero, QStringLiteral("Waiting for a Monero block"));
+        QCOMPARE(s.counted, QStringLiteral("0 of 3"));
+
+        s = said(5, 2, reply({pushed(1694, now - 250000, now + 50000)}));
+        QVERIFY(!s.ready);
+        QCOMPARE(s.monero, QStringLiteral("Block 1692 · 5 confirmations"));
+        QCOMPARE(s.counted, QStringLiteral("2 of 3 · ready in about 1 min"));
+        QVERIFY(s.hint.contains(QStringLiteral("about 5 min after it's mined")));
+        QVERIFY(s.hint.contains(QStringLiteral("out of 10")));
+        // Its window ended (the module never says an end in the past): the relayer finalizes it next, or nobody does.
+        QCOMPARE(said(5, 2, reply({pushed(1694, now - 400000, now)})).counted, QStringLiteral("2 of 3 · ready in a moment"));
+        QCOMPARE(said(5, 2, reply({pushed(1694, now - 700000, now)})).counted,
+                 QStringLiteral("2 of 3 · waiting for a relayer to confirm the blocks pushed"));
+        // Two blocks still to be mined, a minute each here, then the window.
+        QCOMPARE(said(1, 0, reply({pushed(1692, now, now + 300000), unpushed(1693), unpushed(1694)})).counted,
+                 QStringLiteral("0 of 3 · ready in about 7 min"));
+        // Mined 4 blocks ago, and nobody pushed it: 10 min since the last push.
+        s = said(5, 0, reply({unpushed(1692), unpushed(1693), unpushed(1694)}));
+        QVERIFY2(s.counted.startsWith(QStringLiteral("0 of 3 · waiting for headers: no relayer has pushed Monero blocks since ")), qPrintable(s.counted));
+        // A relayer catching up claims the blocks under the payment first.
+        s = said(5, 0, reply({pushed(1691, now - 10000, now + 290000), unpushed(1692), unpushed(1693), unpushed(1694)}));
+        QVERIFY2(s.counted.startsWith(QStringLiteral("0 of 3 · ready in about ")), qPrintable(s.counted));
+        QCOMPARE(said(5, 2, reply({pushed(1694, now - 250000, 0)})).counted,
+                 QStringLiteral("2 of 3 · waiting for a dispute over a header to end"));
+        // Nothing was read of the headers: no time is made up.
+        QCOMPARE(said(5, 2, {}).counted, QStringLiteral("2 of 3"));
+
+        // What the program counts makes it ready, never what Monero does.
+        QVERIFY(!said(30, 2, {}).ready);
+        s = said(8, 3, {});
+        QVERIFY(s.ready);
+        QCOMPARE(s.counted, QStringLiteral("3 of 3 · ready to prove"));
+    }
+
+    void the_heights_to_read() {
+        Payment p;
+        p.inBlock = true;
+        p.height = 1692;
+        p.counted = 1;
+        QCOMPARE(heightsOf(p, 3, {}).from, 1693);
+        QCOMPARE(heightsOf(p, 3, {}).to, 1694);
+        QCOMPARE(heightsOf(p, 100, {}).to - heightsOf(p, 100, {}).from, 31);
+        // From the attested tip, when it is still under the payment.
+        p.counted = 0;
+        QCOMPARE(heightsOf(p, 3, obj(R"({"ok":true,"result":{"chain":{"tip":1680}}})")).from, 1681);
+    }
+
+    void why_the_wallet_app_did_not_answer() {
+        QVERIFY(walletProblem(QStringLiteral("timeout")).contains(QStringLiteral("in time")));
+        QVERIFY(walletProblem(QStringLiteral("unavailable")).contains(QStringLiteral("installed")));
+        QCOMPARE(walletProblem(QStringLiteral("other")), QStringLiteral("other"));
     }
 };
 
