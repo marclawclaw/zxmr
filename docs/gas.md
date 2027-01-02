@@ -212,7 +212,7 @@ Two prototypes, both integrated in the programs (not throwaway):
 * **Who may send.** Only an actor of the program's own image under the
   program's own account, never the author's message and never the root
   itself (the root sending itself a verdict would skip the check). Lending
-  the caller's grant (`with_grants`) is what lets the root check
+  on the grants it came with (`with_grants`) is what lets the root check
   `signer(caller)`: the private handler cannot lend a grant it was not
   given, and the private root's grants are the public signers'.
 * **Bind the result to its inputs.** A verdict names the machine, the root
@@ -311,8 +311,9 @@ transaction and the record write.
 
 ### Privacy side effects
 
-The claimant (or caller) still signs publicly: the result is applied to a
-named account, so nothing about who acted is hidden. What a private message
+The result is applied to a named account, so what it does is public even when
+that account is private: [private accounts](private-accounts.md) says what
+that hides. What a private message
 hides is its evidence (the witness, the payment proof), and nothing in
 zXMR needs that hidden. The fee is paid from a private account, which must
 be funded by shielding first (a 5M-unit private transaction itself); a

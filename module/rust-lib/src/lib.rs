@@ -881,6 +881,9 @@ impl<C: Chain, W: Wallet, L: Lez> Zxmr<C, W, L> {
         let role = roles::role_for(instruction, role)?;
         let caller = self.config.account_of(role)?;
         let private = self.config.is_private(role);
+        if let Some(why) = roles::not_privately(instruction).filter(|_| private) {
+            return Err(why.into());
+        }
         let (execution, _) = resend_while_attestation_moves(
             || self.execution(&program, caller, instruction),
             |x| if private { self.send_private(caller, x) } else { self.send(x.actors.clone(), &x.message) },

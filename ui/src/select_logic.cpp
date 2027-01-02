@@ -128,10 +128,13 @@ QJsonObject request(const QString &network, bool privateToo)
 {
     QJsonArray kinds{QStringLiteral("public")};
     if (privateToo) kinds.append(QStringLiteral("private"));
-    return QJsonObject{{QStringLiteral("schema"), QStringLiteral("lez.accounts.v1")},
+    QJsonObject effect{{QStringLiteral("schema"), QStringLiteral("lez.accounts.v1")},
                        {QStringLiteral("chain"), chain(network)},
                        {QStringLiteral("kinds"), kinds},
                        {QStringLiteral("count"), QStringLiteral("one")}};
+    // A wallet may name a private account by a handle instead, which zXMR can't act as.
+    if (privateToo) effect.insert(QStringLiteral("id"), QStringLiteral("account"));
+    return effect;
 }
 
 QJsonObject params(const QString &role, const QString &network)

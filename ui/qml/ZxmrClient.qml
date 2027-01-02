@@ -181,6 +181,12 @@ QtObject {
         return userPrivate ? " " + qsTr("The account is private. Everyone can see %1 and this account's id, but not what else it holds or where that came from. Your computer proves this first: it takes minutes, and your LEZ wallet does nothing else meanwhile.").arg(shown) : ""
     }
 
+    // The role that sends what anyone may send (a default's claim, a settlement): the depositor, or while its account is
+    // private the operator or the curator, as a private transaction would be out of date once proven. "" with neither.
+    readonly property string publicSender: !userPrivate ? "user" : isRealAccount(operatorAccount) ? "operator" : isRealAccount(curatorAccount) ? "curator" : ""
+    readonly property string publicSenderReason: publicSender !== "" ? "" : qsTr("A private account can't send this, but any public one may, and you are still paid. Choose an account on the Operate page first.")
+    readonly property string publicSenderNote: !userPrivate || publicSender === "" ? "" : " " + qsTr("It is sent from a public account, as a private transaction would take too long. Everyone can link that account to yours.")
+
     function isRealAccount(a) { return a !== "" && !/^0+$/.test(a) }
     function roleAccount(role) {
         if (role === "relayer") {

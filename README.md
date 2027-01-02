@@ -592,7 +592,8 @@ window, a bisection of the header's RandomX computation (written as a step
 machine) down to one step the program checks, and the loser's stake or
 bond forfeited. Its attacks and stages are in
 [its fraud proofs](https://github.com/marclawclaw/logos-monero-attestation/blob/v0.3.0/docs/fraud-proofs.md);
-which of its messages to send privately, in [docs/gas.md](docs/gas.md).
+which of its messages to send privately, in [docs/gas.md](docs/gas.md);
+what a private account can do, in [docs/private-accounts.md](docs/private-accounts.md).
 
 **How the bridge sees it.** A market names its attestation like any other
 program. The attestation shows markets only final headers, so a dispute

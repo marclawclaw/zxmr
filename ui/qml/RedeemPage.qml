@@ -352,8 +352,8 @@ Page {
                         busy: liq.sending
                         detail: qsTr("This burns %1 %2 for good and pays you its share of vault %3's collateral, at the vault's rate.")
                                     .arg(Z.xmr(liq.amountPico, 12)).arg(page.symbol).arg(liq.item.vault)
-                                    + page.client.privateNote(qsTr("the amount"))
-                        reason: liq.item.redeem.reason !== "" ? liq.item.redeem.reason
+                        reason: page.client.userPrivate ? qsTr("A private account can't send this: proving takes too long. Send the zXMR to a public account, then redeem it there.")
+                              : liq.item.redeem.reason !== "" ? liq.item.redeem.reason
                               : liq.amountPico === "" || liq.amountPico === "0" ? qsTr("Enter an amount of %1 to burn.").arg(page.symbol)
                               : liq.item.redeemable !== undefined && Z.num(liq.amountPico) > Z.num(liq.item.redeemable)
                                 ? qsTr("Only %1 can be redeemed from this vault now.").arg(Z.xmr(liq.item.redeemable, 6) + " " + page.symbol)
@@ -419,12 +419,12 @@ Page {
                         text: stl.item.settle.text
                         confirmText: qsTr("Settle the vault")
                         busy: stl.sending
-                        detail: stl.item.settle.detail + page.client.privateNote(qsTr("the vault"))
-                        reason: stl.item.settle.reason
+                        detail: stl.item.settle.detail + page.client.publicSenderNote
+                        reason: stl.item.settle.reason !== "" ? stl.item.settle.reason : page.client.publicSenderReason
                         onConfirmed: {
                             stl.sending = true
                             stl.sendError = ""
-                            page.client.submit("settle_exit", { op: "settle_exit", vault: Z.num(stl.item.vault), as: "user" }, [], function (err) {
+                            page.client.submit("settle_exit", { op: "settle_exit", vault: Z.num(stl.item.vault), as: page.client.publicSender }, [], function (err) {
                                 stl.sending = false
                                 if (err) stl.sendError = err
                             })
@@ -498,13 +498,13 @@ Page {
                         text: qsTr("Take the collateral instead (plus a %1 penalty)").arg(red.m ? Z.bps(red.m.params.penalty_bps) : "")
                         client: page.client
                         confirmText: qsTr("Take the collateral")
-                        detail: qsTr("You are paid from the operator's collateral instead of in XMR, and the redemption ends there. Your node asks LEZ for it, signed by %1.").arg(page.client.nameOf(page.client.userAccount))
-                                + page.client.privateNote(qsTr("the amount"))
+                        detail: qsTr("You are paid from the operator's collateral instead of in XMR, and the redemption ends there. Your node asks LEZ for it, signed by %1.").arg(page.client.nameOf(page.client.roleAccount(page.client.publicSender)))
+                                + page.client.publicSenderNote
                         spend: [{ spend: "claim_redemption_default" }]
-                        reason: page.busy ? qsTr("Waiting for LEZ…") : ""
+                        reason: page.busy ? qsTr("Waiting for LEZ…") : page.client.publicSenderReason
                         onConfirmed: {
                             page.busy = true
-                            page.client.submit("claim_redemption_default", { op: "claim_redemption_default", redemption: Z.num(red.modelData.id) }, [],
+                            page.client.submit("claim_redemption_default", { op: "claim_redemption_default", redemption: Z.num(red.modelData.id), as: page.client.publicSender }, [],
                                                function (err) { page.busy = false; if (err) page.sendError = err })
                         }
                     }

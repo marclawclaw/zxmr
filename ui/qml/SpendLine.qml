@@ -20,9 +20,8 @@ LogosText {
     property var words: null
     property var answer: null
     property int turn: 0
-    // A private depositor pays for the proof of each of its own sends too.
-    readonly property var own: ["request_deposit", "prove_deposit", "request_redemption", "claim_deposit_default", "claim_redemption_default", "redeem_liquidated"]
-    readonly property var items: client && client.userPrivate ? spend.map(s => own.indexOf(s.spend) >= 0 ? Object.assign({ private: true }, s) : s) : spend
+    // All that a private account sends itself is its redemption: it pays for the proof too.
+    readonly property var items: client && client.userPrivate ? spend.map(s => s.spend === "request_redemption" ? { spend: s.spend, private: true } : s) : spend
     readonly property string request: spend && spend.length > 0 ? JSON.stringify({ items: items }) : ""
 
     onAskedChanged: if (asked) estimate()

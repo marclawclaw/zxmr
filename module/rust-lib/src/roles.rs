@@ -139,12 +139,14 @@ pub fn role_of(ix: &Instruction) -> Role {
 }
 
 /// Every role an instruction may be sent as, the first being the one its own page sends it as ([`role_of`]).
-/// One role for each instruction but `SettleExit`: anyone may settle an announced settlement, so the
-/// operator (on its own vault), a holder (Use) or the curator (its duties) may, each signing as its own
-/// account. The caller names the role ([`role_for`]); a role not listed here is refused.
+/// One role for each instruction but two that anyone may send. An announced settlement is settled by the
+/// operator (on its own vault), a holder (Use) or the curator (its duties), each signing as its own
+/// account. A redemption's default is claimed by its redeemer, or for a private one ([`not_privately`])
+/// by the operator's or the curator's account: it pays the redeemer whoever sends it. The caller names the role ([`role_for`]); a role not listed here is refused.
 pub fn roles_of(ix: &Instruction) -> Vec<Role> {
     match ix {
         Instruction::SettleExit { .. } => vec![Role::Operator, Role::User, Role::Curator],
+        Instruction::ClaimRedemptionDefault { .. } => vec![Role::User, Role::Operator, Role::Curator],
         other => vec![role_of(other)],
     }
 }
@@ -242,6 +244,23 @@ pub fn takes_private(role: &str) -> bool {
 
 /// Why a private account is refused for a role that takes none.
 pub const NO_PRIVATE: &str = "zXMR can't act from a private account for this yet.";
+
+/// Why a private depositor does not send `ix` itself; `None` when it does. What reads the attestation must name its
+/// exact root, which each Monero block changes, and proving takes longer than that. A deposit also has to be paid
+/// within a window fixed before its request is proven.
+pub fn not_privately(ix: &Instruction) -> Option<&'static str> {
+    use Instruction::*;
+    match ix {
+        RequestRedemption { .. } => None,
+        RedeemLiquidated { .. } => Some(
+            "A private account can't send this: proving takes too long. Send the zXMR to a public account, then redeem it there.",
+        ),
+        ClaimRedemptionDefault { .. } | SettleExit { .. } => {
+            Some("A private account can't send this: proving takes too long. Any public account may, and it pays the same.")
+        }
+        _ => Some("zXMR can't deposit from a private account yet. Deposit from a public account, then send the zXMR to your private one."),
+    }
+}
 
 /// Where a role's account comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -1104,7 +1123,21 @@ mod tests {
     }
 
     #[test]
-    fn only_a_settlement_may_be_sent_as_more_than_one_role_and_the_caller_names_it() {
+    fn a_private_depositor_redeems_and_leaves_the_rest_to_public_accounts() {
+        use zxmr_core::Instruction::*;
+        let address = zxmr_core::monero::sim::SimWallet::random(&mut rand::rngs::OsRng).address();
+        assert_eq!(not_privately(&RequestRedemption { vault: 1, amount: 1, address }), None);
+        assert!(not_privately(&RedeemLiquidated { vault: 1, amount: 1 }).unwrap().contains("Send the zXMR to a public account"));
+        assert!(not_privately(&CancelDeposit { deposit: 1 }).unwrap().starts_with("zXMR can't deposit from a private account yet"));
+        // A redemption nobody paid is claimed by another of the person's accounts, for the redeemer.
+        let claim = ClaimRedemptionDefault { redemption: 1 };
+        assert!(not_privately(&claim).unwrap().contains("Any public account may"));
+        assert_eq!(roles_of(&claim), vec![Role::User, Role::Operator, Role::Curator]);
+        assert_eq!(role_for(&claim, None), Ok(Role::User));
+    }
+
+    #[test]
+    fn the_caller_names_the_role_a_settlement_is_sent_as() {
         use zxmr_core::Instruction::*;
         let settle = SettleExit { vault: 1 };
         assert_eq!(roles_of(&settle), vec![Role::Operator, Role::User, Role::Curator]);

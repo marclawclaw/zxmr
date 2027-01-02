@@ -66,8 +66,8 @@ their strings on the configured network. `u64`s stay numbers.
   every send are checked too, so a role left on such an account gets a sentence, not the wallet's
   `wallet FFI error 99`. When the wallet has the keys and still answers 99, the error (`unsent.rs`) names `lez_core` as the likely cause:
   Logos's 0.8.1 marks no account as signing (#46), and its version number does not tell it from the build that does. `account` is a hex id or base58
-  address, or the entry the LEZ wallet gave through LIP 601's `lez.accounts.select` (`{ ref, kind: "public", label }`, `ref`
-  the CAIP-10 account `lez:<LEZ network>:<base58 id>`, the network (testnet, devnet, local, custom) as the app matched it with the wallet's sequencer: another namespace's, a malformed one or a private account is refused); the module
+  address, or the entry the LEZ wallet gave through LIP 601's `lez.accounts.select` (`{ ref, kind, label }`, `ref`
+  the CAIP-10 account `lez:<LEZ network>:<base58 id>`, the network (testnet, devnet, local, custom) as the app matched it with the wallet's sequencer: another namespace's, or a malformed one is refused; a `private` one only for the user role, whose `role_accounts` entry then says `private: true`, see [private accounts](../docs/private-accounts.md)); the module
   signs as the id and keeps the ref and label with the role's choice (`account_choices` in the config, said by `role_accounts` as
   `ref` and `label` while the role acts as that account; only `choose_account` writes it). `choose_account(role,
   account, shown)` makes it when `account_change` allows it (`{ change, roles }`, else
@@ -342,6 +342,10 @@ their strings on the configured network. `u64`s stay numbers.
   Ids are shared by every kind and by markets' changes, so `records` reads
   each id as a market, the ids left as a vault, and so on: at most five reads
   per id. The bridge keeps no index to list from.
+* `private_holdings()`: what the LEZ wallet's private accounts hold of each
+  market's zXMR in their own hidden state, as the wallet last read it:
+  `[{ market, account, balance }]`, none that is empty. Only the wallet can
+  read these.
 * `token(market, holder)`: a market's zXMR token, `{ market, name,
   definition (the token id), tokenProgram, ataProgram, supply, holder,
   holding, holdingExists, balance }`, for `holder` (hex) or, if empty, the

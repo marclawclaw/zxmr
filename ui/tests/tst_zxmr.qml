@@ -1631,6 +1631,25 @@ Item {
             verify(findChild(view, "privateHolding0").subtitle.indexOf("Private · ") === 0)
         }
 
+        // A default's claim and a settlement go from a public account of the person's: a proof would be out of date.
+        function test_a_private_depositor_claims_from_a_public_account() {
+            const f = top.loadFixture()
+            f.config.account = acct1
+            const c = loaded(f).client
+            const choose = (user, operator, curator) => c.roles = Object.assign({}, c.roles,
+                { user: { account: acct1, private: user }, operator: { account: operator }, curator: { account: curator } })
+            choose(false, "", "")
+            compare([c.publicSender, c.publicSenderNote, c.publicSenderReason], ["user", "", ""])
+            choose(true, "b".repeat(64), "c".repeat(64))
+            compare(c.publicSender, "operator")
+            verify(c.publicSenderNote.indexOf("Everyone can link that account to yours") > 0)
+            choose(true, "", "c".repeat(64))
+            compare(c.publicSender, "curator")
+            choose(true, "", "")
+            compare([c.publicSender, c.publicSenderNote], ["", ""])
+            verify(c.publicSenderReason.indexOf("A private account can't send this") === 0)
+        }
+
         // While the wallet is asked the dialog says so, and says what the wallet named that zXMR does not use.
         function test_the_wallets_own_choice_is_said_and_its_notes_shown() {
             const f = top.loadFixture()

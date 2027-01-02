@@ -46,6 +46,7 @@ Page {
     // Why Reserve is greyed out; "" when it can be pressed.
     readonly property string reserveReason: {
         if (sending) return qsTr("Reserving your capacity on LEZ…")
+        if (client.userPrivate) return qsTr("zXMR can't deposit from a private account yet. Deposit from a public account, then send the zXMR to your private one.")
         if (vault === null) return qsTr("Choose an operator first.")
         if (amountPico === "" || amountPico === "0") return qsTr("Enter an amount of XMR to mint.")
         if (market && Z.num(amountPico) < Z.num(market.params.min_amount)) return qsTr("The smallest deposit is %1.").arg(Z.xmrAmount(market.params.min_amount))
@@ -241,8 +242,7 @@ Page {
                 confirmText: qsTr("Lock the bond and reserve")
                 reason: page.reserveReason
                 detail: page.quote ? qsTr("Your bond of %1 is locked now, out of %2, and your node sends the request to LEZ, signed by that account.")
-                    .arg(page.client.collateral(page.market, page.vault.collateral_index, page.quote.bond)).arg(page.client.nameOf(page.client.userAccount))
-                    + page.client.privateNote(qsTr("the amount, the bond, the operator")) : ""
+                    .arg(page.client.collateral(page.market, page.vault.collateral_index, page.quote.bond)).arg(page.client.nameOf(page.client.userAccount)) : ""
                 spend: [{ spend: "request_deposit" }]
                 onConfirmed: {
                     page.sending = true
