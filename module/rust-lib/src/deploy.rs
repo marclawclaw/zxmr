@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::able::needs;
-use crate::spending::{estimate, kept_for, Spend};
+use crate::spending::{estimate, needed_for, Spend};
 use crate::{hash, signer, verify, AccountId, Config, Lez, Result};
 
 /// The data each segment account holds at most: the loader's
@@ -251,7 +251,7 @@ pub fn finished(mut record: Record, outcome: Result<()>, now_ms: u64) -> Record 
 fn short(who: &str, lez: &impl Lez, account: &str, spend: Spend, count: u64) -> Option<String> {
     let (held, fees) = (lez.native_balance(account).ok()?, lez.fee_state().ok()?);
     let fee = estimate(spend, count, &fees);
-    (held < kept_for(fee)).then(|| needs(who, held, fee))
+    (held < needed_for(fee)).then(|| needs(who, held, fee))
 }
 
 /// What the page needs to know to offer a deploy or an initialize, in words
@@ -529,7 +529,7 @@ mod tests {
         let one = estimate(Spend::DeploySegment, 1, &FeeState { exec: 8, stor: 8 });
         assert_eq!(
             plan(&lez(2 * one), &me, &path).unwrap()["reason"],
-            "The curator's account has 0.004733 LGO; this costs about 0.0071 LGO in fees. Fund it first."
+            "The curator's account has 0.004733 LGO; this needs about 0.0089 LGO for fees. Fund it first."
         );
         assert_eq!(plan(&lez(5 * one), &me, &path).unwrap()["reason"], "");
         assert_eq!(
@@ -699,7 +699,7 @@ mod tests {
         assert_eq!(why(&some, false, 4), "");
         assert_eq!(
             why(&some, true, 4),
-            "The relayer's account has 0.001 LGO; this costs about 0.012 LGO in fees. Fund it first."
+            "The relayer's account has 0.001 LGO; this needs about 0.014 LGO for fees. Fund it first."
         );
     }
 }

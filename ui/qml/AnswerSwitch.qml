@@ -20,6 +20,8 @@ ColumnLayout {
     // The objectNames' prefix, one for each page that shows it.
     property string prefix: ""
     readonly property var toggle: client.answers.toggle
+    // Turning it off is always possible; turning it on needs an account that can send.
+    readonly property string why: toggle.why || (toggle.checked ? "" : client.roleReason("relayer"))
     property string error: ""
     property bool busy: false
     // For tests: the confirmation, a popup outside the item tree.
@@ -46,7 +48,7 @@ ColumnLayout {
             objectName: root.prefix + "AnswerSwitch"
             Layout.alignment: Qt.AlignTop
             checked: !!root.toggle.checked
-            enabled: root.toggle.why === "" && !root.busy
+            enabled: root.why === "" && !root.busy
             onToggled: { const on = checked; checked = Qt.binding(() => !!root.toggle.checked); root.change(on) }
         }
         ColumnLayout {
@@ -61,7 +63,7 @@ ColumnLayout {
                 font.pixelSize: Theme.typography.secondaryText
                 wrapMode: Text.Wrap
             }
-            Reason { objectName: root.prefix + "AnswerWhy"; Layout.fillWidth: true; text: root.toggle.why || "" }
+            Reason { objectName: root.prefix + "AnswerWhy"; Layout.fillWidth: true; text: root.why }
         }
     }
     LogosText {

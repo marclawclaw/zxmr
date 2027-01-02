@@ -353,6 +353,7 @@ Page {
                     reason: page.deployReason(p)
                     // Confirm waits for a file that can be sent; Cancel and a new Deploy read it again.
                     busy: asking && (row.segments === 0 || row.problem !== "")
+                    busyText: ""
                     detail: row.problem !== "" ? row.problem
                           : qsTr("Your node puts this program on LEZ for good, signed by %1, which pays for it.").arg(page.client.nameOf(page.client.curatorAccount))
                             + " " + row.plan

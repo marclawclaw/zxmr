@@ -373,12 +373,13 @@ Card {
         client: card.client
         role: "relayer"
         busy: card.finalizing
+        busyText: ""
         text: card.finalizing ? qsTr("Finalizing…") : card.finalizable ? card.finalizable.button : ""
         confirmText: qsTr("Finalize")
         detail: !card.finalizable ? "" : qsTr("Your node sends %1, signed by %2. Your stake can be withdrawn only once none of your headers is waiting.")
             .arg(card.transactionsText(Z.num(card.finalizable.transactions))).arg(card.client.nameOf(card.account))
         spend: card.finalizable && card.finalizable.spend || []
-        reason: card.client.pushing ? qsTr("Your node is pushing headers: finalize them once it is done.") : card.finalizable ? card.finalizable.reason : ""
+        reason: card.client.configProblem !== "" ? card.client.configProblem : card.client.pushing ? qsTr("Your node is pushing headers: finalize them once it is done.") : card.finalizable ? card.finalizable.reason : ""
         onConfirmed: card.finalize()
     }
     // The first becomes ready as time passes.

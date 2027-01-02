@@ -515,6 +515,7 @@ function priceOf(market, index) {
 function claimReason(query, kind, id) {
     var claims = query.result && query.result.claims ? query.result.claims[kind] : null
     if (claims && claims[String(id)]) return claims[String(id)].reason
+    if (query.current && !query.pending && query.result && !query.error) return "This is another account's: select the one that asked for it (top of this page)."
     return query.error !== "" ? "Whether it can be taken yet could not be checked (" + query.error + ")." : "Checking whether it can be taken yet…"
 }
 

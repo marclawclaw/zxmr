@@ -229,9 +229,13 @@ pub fn estimate(spend: Spend, count: u64, fees: &FeeState) -> u128 {
     one.saturating_mul(u128::from(count))
 }
 
-/// What an account should keep for a send whose fee is estimated at `fee`. The wallet takes a quarter more than
-/// the fee from the account before the transaction runs (its gas margin) and returns what is not used; the rest
-/// is for a base fee that rises before the block.
+/// What an account has to hold for a send whose fee is estimated at `fee`: the wallet takes a quarter more than the
+/// fee from it before the transaction runs (its gas margin) and returns what is not used.
+pub fn needed_for(fee: u128) -> u128 {
+    fee.saturating_add(fee / 4)
+}
+
+/// What an account should keep for that send: [`needed_for`], and more for a base fee that rises before the block.
 pub fn kept_for(fee: u128) -> u128 {
     fee.saturating_add(fee / 2)
 }

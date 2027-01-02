@@ -195,6 +195,9 @@ fn withdraw(m: &Market, v: &Vault, env: &Env) -> Value {
     let committed = v.obligations() + u128::from(v.to_be_received);
     let (most, over) = if committed > 0 {
         let Some(price) = env.price_of(m, v.collateral_index) else {
+            if !env.feed_empty(m, v.collateral_index) {
+                return nothing(Value::Null, String::new());
+            }
             let why = "The vault owes XMR and its collateral has no price yet. You can withdraw once one is posted.";
             return nothing(Value::Null, why.to_owned());
         };

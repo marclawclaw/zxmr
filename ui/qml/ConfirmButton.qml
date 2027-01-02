@@ -31,14 +31,16 @@ ColumnLayout {
     property bool primary: false
     // A send of the page is on: it waits for that one, and says so when nothing else stops it.
     property bool busy: false
+    // "" where the button's own words or its detail say what it waits for.
+    property string busyText: qsTr("Waiting for the transaction being sent.")
     // Set by an ActionRow: the width of the row, which what it will do wraps to (elsewhere a layout sets the width).
     property real holdWidth: 0
     property bool asking: false
     readonly property string roleReason: client && role !== "" ? client.roleReason(role, spend.map(s => s.spend)) : ""
     readonly property string ownReason: roleReason !== "" ? roleReason : reason !== "" ? reason
-                                      : busy ? qsTr("Waiting for the transaction being sent.") : ""
+                                      : busy ? busyText : ""
     readonly property string why: ownReason !== "" ? ownReason : sharedReason
-    readonly property bool possible: why === ""
+    readonly property bool possible: why === "" && !busy
 
     signal confirmed()
     signal linked()

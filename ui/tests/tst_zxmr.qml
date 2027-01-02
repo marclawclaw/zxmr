@@ -274,7 +274,7 @@ Item {
         // What stops every send of a role greys its buttons out, before what the button's own page says.
         function test_a_roles_button_says_what_stops_its_sends_data() {
             const cannot = "Your LEZ wallet can't sign as this account. Select another (top of this page)."
-            const fund = "Your account has no LGO; this costs about 0.0029 LGO in fees. Fund it first."
+            const fund = "Your account has no LGO; this needs about 0.0029 LGO for fees. Fund it first."
             return [
                 { tag: "nothing", why: "" },
                 { tag: "its own reason", own: "Enter an amount.", why: "Enter an amount." },
@@ -305,6 +305,39 @@ Item {
             compare(b.why, d.why)
             compare(top.findIn(b, "sendAsk").enabled, d.why === "")
             compare(top.findIn(b, "sendReason").visible, d.why !== "")
+        }
+
+        // The relayer's sends are another module's: these settings do not stop them.
+        function test_this_modules_settings_do_not_stop_the_relayer() {
+            const f = top.loadFixture()
+            f.calls.verification.config = { ok: false, problem: "The settings could not be read." }
+            const c = createTemporaryObject(clientComponent, top, { fixture: f })
+            c.refresh()
+            tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
+            compare(c.roleReason("user"), "The settings could not be read.")
+            compare(c.roleReason("relayer"), "")
+        }
+
+        // What waits for the attestation goes by where it is now, not by where it was when the page opened.
+        function test_the_attestation_is_read_again_with_the_balances() {
+            const f = top.loadFixture()
+            f.autoReadMs = 100000
+            const c = createTemporaryObject(clientComponent, top, { fixture: f })
+            c.refresh()
+            tryVerify(() => !c.loading && c.refreshedAt > 0, 5000)
+            const tip = c.attestation.chain.tip.height
+            const g = JSON.parse(JSON.stringify(c.fixture))
+            g.modules.monero_attestation_module.attestation.chain.tip.height = tip + 1
+            c.fixture = g
+            c.readBalances()
+            tryVerify(() => c.attestation.chain.tip.height === tip + 1, 3000)
+        }
+
+        function test_collateral_of_another_account_says_so() {
+            const answer = { error: "", current: true, pending: false, result: { claims: { deposits: { "15": { reason: "" } } } } }
+            compare(Z.claimReason(answer, "deposits", 15), "")
+            compare(Z.claimReason(answer, "deposits", 16), "This is another account's: select the one that asked for it (top of this page).")
+            compare(Z.claimReason(Object.assign({}, answer, { pending: true }), "deposits", 16), "Checking whether it can be taken yet…")
         }
 
         function test_refresh_reads_every_record() {
@@ -4311,10 +4344,10 @@ Item {
             const why = view.client.answers.blocked
             compare(button.why, why)
             compare(findChild(view, "disputesAttentionBlocked").text, "Respond is greyed out: " + why)
-            // On its row of the Headers table too, where the button has no room for it.
+            // Its row of the Headers table keeps the deadline: the card above the table says why.
             view.show("headers")
             tryVerify(() => !!findChild(view, "respondLine") && findChild(view, "respondLine").visible, 3000)
-            compare(findChild(view, "respondLine").text, why)
+            verify(findChild(view, "respondLine").text.indexOf("Respond before ") === 0, findChild(view, "respondLine").text)
             // Nor are answers turned on for a program that gets none.
             verify(!findChild(view, "pushAnswerSwitch").enabled)
             verify(findChild(view, "pushAnswerWhy").visible)
@@ -4382,6 +4415,12 @@ Item {
             tryVerify(() => view.client.answers.mode === "off", 2000)
             const sw = findChild(view, "stakesAnswerSwitch")
             verify(!sw.checked && sw.enabled)
+            const able = view.client.able, cannot = "Your LEZ wallet can't sign as this account. Select another (top of this page)."
+            view.client.able = { relayer: { account: view.client.attestationConfig.account, reason: cannot, short: {} } }
+            verify(!sw.enabled)
+            compare(findChild(view, "stakesAnswerWhy").text, cannot)
+            view.client.able = able
+            verify(sw.enabled)
             verify(findChild(view, "stakesAnswerLine").text.indexOf("Off. Your node reads each dispute and sends nothing.") === 0)
             const calls = []
             view.client.calling.connect((m, a) => calls.push([m, a]))
@@ -4399,6 +4438,10 @@ Item {
             tryVerify(() => view.client.attestationConfig.autoDefend === true, 2000)
             tryVerify(() => view.client.answers.mode === "on", 2000)
             tryVerify(() => !dialog.visible, 2000)
+            // Once on, it can be turned off whatever the account can send.
+            view.client.setup = "wallet_closed"
+            verify(sw.enabled)
+            view.client.setup = ""
             // The same switch on Headers and Disputes.
             verify(findChild(view, "pushAnswerSwitch").checked)
             verify(findChild(view, "disputesAnswerSwitch").checked)
@@ -5565,7 +5608,7 @@ Item {
         function test_a_stake_and_a_bond_leave_the_fee() {
             const f = fraudFixture()
             const account = f.modules.monero_attestation_module.get_config.account
-            const fee = { keep: "4318704", amount: "0.0029 LGO" }
+            const fee = { needed: "4318704", amount: "0.0029 LGO" }
             f.calls.able_roles = { relayer: { account: account, reason: "", short: {}, fees: { stake: fee, challenge: fee } } }
             f.modules.lez_core.get_balance.answers[account] = "3200000000"
             const view = stakesView(f)
@@ -5583,7 +5626,7 @@ Item {
         // What only the fee stops: a stake to leave, a push, the switch.
         function test_a_fee_the_relayer_cannot_pay_is_said() {
             const f = stakedFixture("active")
-            const fund = "Your account has no LGO; this costs about 0.027 LGO in fees. Fund it first."
+            const fund = "Your account has no LGO; this needs about 0.027 LGO for fees. Fund it first."
             f.calls.able_roles = { relayer: { account: f.modules.monero_attestation_module.get_config.account, reason: "", short: { unstake: fund, claim_batch: fund }, fees: {} } }
             const view = stakesView(f)
             tryCompare(findChild(view, "unstakeButton"), "reason", fund, 2000)
@@ -9064,7 +9107,7 @@ Item {
         }
 
         // What stops the curator's sends, as able_roles says it (able.rs): the fee of one kind of send.
-        readonly property string tooPoor: "Your account has no LGO; this costs about 0.027 LGO in fees. Fund it first."
+        readonly property string tooPoor: "Your account has no LGO; this needs about 0.027 LGO for fees. Fund it first."
         readonly property string cannotSign: "Your LEZ wallet can't sign as this account. Select another (top of this page)."
         function cannotPay(view, spend) {
             const why = ({})
@@ -10186,7 +10229,7 @@ Item {
 
         // What the file or the account stops is said in the question, where Confirm is greyed out.
         function test_deploy_is_not_confirmed_for_a_file_or_an_account_that_cannot_data() {
-            const fund = "The curator's account has 1 LGO; this costs about 12 LGO in fees. Fund it first."
+            const fund = "The curator's account has 1 LGO; this needs about 12 LGO for fees. Fund it first."
             return [
                 { tag: "file", plan: { error: "The file /guests/ata.bin can't be read. Check the folder." }, why: "The file /guests/ata.bin can't be read. Check the folder." },
                 { tag: "funds", plan: { segments: 2, transactions: 3, text: "It goes up in 2 parts.", reason: fund }, why: fund }

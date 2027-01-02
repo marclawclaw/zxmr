@@ -17,11 +17,15 @@ pub struct Actions {
     pub settle_exit: String,
 }
 
-/// Why the price of collateral `index` cannot be used now (one older than `max_age` is refused), or "". `what` is
+/// Why the price of collateral `index` cannot be used now (one older than `max_age` is refused), or "" (also when it
+/// was not read). `what` is
 /// what waits for it ("flagging").
 pub fn price_reason(market: &Market, index: usize, max_age: u64, env: &Env, what: &str) -> String {
     let token = || market.collaterals.get(index).map_or_else(String::new, |c| env.token_label(&c.spec.token));
     let Some(p) = env.price_of(market, index) else {
+        if !env.feed_empty(market, index) {
+            return String::new();
+        }
         return format!("{} has no price yet: {what} waits for one.", token());
     };
     let age = env.now.saturating_sub(p.updated_at);
@@ -79,8 +83,8 @@ fn deadline_reason(v: &Vault, market: &Market, env: &Env, deadline: u64) -> Stri
     String::new()
 }
 
-/// What holds a liquidation or a settlement while a handover paid to the vault is overdue.
-const SLASH_FIRST: &str = "A handover paid to this vault is overdue: it must be slashed first.";
+/// What holds a liquidation while a handover paid to the vault is overdue.
+const SLASH_FIRST: &str = "A handover to this vault is overdue, so it can't be liquidated: first its operator registers the handover's key image, or the vault is slashed for it.";
 
 /// What each duty on vault `v` is now: "" if it can be done, otherwise why
 /// not and, where time is the reason, when it can. The program lets anyone do

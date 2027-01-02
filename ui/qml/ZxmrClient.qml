@@ -246,7 +246,8 @@ QtObject {
     // Why `role` can send nothing now, or "": the first of what every one of its actions needs. `spends` (names of
     // spending.rs) are what the action sends: the account has to hold their fee.
     function roleReason(role, spends) {
-        if (configProblem !== "") return configProblem
+        // The relayer's sends are monero_attestation_module's, but for two (PushCard's finalize, ForgeCard).
+        if (role !== "relayer" && configProblem !== "") return configProblem
         if (setup === "wallet_closed") return qsTr("Unlock your LEZ wallet in the LEZ App first (top of this page).")
         if (!hasRole(role)) return qsTr("Select the %1's account first: at the top of this page.").arg(roleName(role))
         const check = role === "relayer" ? attestationCheck : verification ? verification.program : null
@@ -1024,7 +1025,7 @@ QtObject {
     }
     // The context every one of those calls takes with its question, and the time it is asked at (`now`).
     readonly property var curateEnv: ({ names: names, meta: tokenMeta, oracle: oracle, account: curatorAccount, network: config.network || "",
-                                       attestation: Z.attestationClock(attestation) })
+                                       attestation: attestationFresh ? Z.attestationClock(attestation) : null })
 
     // A fixture's answers to curate_*: `fixture.curateCalls` holds them, made by
     // the module's own code from the fixture's records (module/rust-lib's
@@ -1168,6 +1169,7 @@ QtObject {
             }
             callModule(attestationModule, "attestation", [""], function (err2, att) {
                 client.attestation = err2 ? null : att
+                client.attestationAt = client.now
                 setAttestationError(err2)
                 readDisputes(function () {
                     readStanding(function () {
@@ -1190,6 +1192,18 @@ QtObject {
     property var accountBalance: null
     // `quiet` (the periodic read, readBalances): a read that fails leaves what was read last, and an
     // account changed meanwhile drops the answer, so nothing flips to "not read" or shows another account's.
+    // When the attestation was read: how far behind it is goes by it, so an old answer says nothing of that.
+    property real attestationAt: 0
+    readonly property bool attestationFresh: fixtureMode || now - attestationAt < 120000
+    function readHead() {
+        const program = attestationProgram
+        if (program === "" || attestationConfigError !== "") return
+        callModule(attestationModule, "attestation", [""], function (err, att) {
+            if (err || !att || client.attestationProgram !== program) return
+            client.attestationAt = client.now
+            if (JSON.stringify(att) !== JSON.stringify(client.attestation)) client.attestation = att
+        })
+    }
     function readStanding(then, quiet) {
         if (!fraudProof || !attestationConfig.account) { client.standing = null; client.accountBalance = null; then(); return }
         const account = attestationConfig.account
@@ -1223,6 +1237,7 @@ QtObject {
         balancesReading = true
         balancesStartedAt = started
         readAble()
+        readHead()
         const life = client.life
         const end = function () { if (life.alive) client.balancesReading = false }
         readStanding(function () {

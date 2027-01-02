@@ -4,14 +4,14 @@
 use serde_json::{json, Map, Value};
 
 use crate::curate::fmt::{native_meta, units};
-use crate::spending::{estimate, kept_for, lgo, FeeState, Spend};
+use crate::spending::{estimate, lgo, needed_for, FeeState, Spend};
 
 /// What the role's buttons are greyed out for when the wallet cannot sign as its account.
 pub const CANNOT_SIGN: &str = "Your LEZ wallet can't sign as this account. Select another (top of this page).";
 
 /// `{ account, reason, short, fees }` of a role's `account` (hex). `reason` stops every send of the role; `short` has,
 /// for each kind of send whose fee the account does not cover, why. `fees` is each kind's fee, for a send that takes
-/// an amount too: `keep` (base units) has to be left beside the amount, `amount` says the fee. What was not read
+/// an amount too: `needed` (base units) has to be left beside the amount, `amount` says the fee. What was not read
 /// (`held`, `fees`) says nothing.
 pub fn view(account: &str, signs: bool, held: Option<u128>, fees: Option<&FeeState>) -> Value {
     let (mut short, mut each) = (Map::new(), Map::new());
@@ -21,11 +21,11 @@ pub fn view(account: &str, signs: bool, held: Option<u128>, fees: Option<&FeeSta
             // token is paid for and the market does not open.
             let token = if spend == Spend::OpenMarket { estimate(Spend::CreateToken, 1, fees) } else { 0 };
             let fee = estimate(spend, 1, fees) + token;
-            let keep = kept_for(fee);
+            let needed = needed_for(fee);
             let name = serde_json::to_value(spend).expect("a spend is a name");
             let name = name.as_str().expect("a spend is a name");
-            each.insert(name.to_owned(), json!({ "keep": keep.to_string(), "amount": lgo(fee, 2) }));
-            if let Some(held) = held.filter(|held| *held < keep) {
+            each.insert(name.to_owned(), json!({ "needed": needed.to_string(), "amount": lgo(fee, 2) }));
+            if let Some(held) = held.filter(|held| *held < needed) {
                 short.insert(name.to_owned(), needs("Your account", held, fee).into());
             }
         }
@@ -36,9 +36,9 @@ pub fn view(account: &str, signs: bool, held: Option<u128>, fees: Option<&FeeSta
 /// That `who`, which holds `held`, does not cover `fee`.
 pub fn needs(who: &str, held: u128, fee: u128) -> String {
     format!(
-        "{who} has {}; this costs about {} in fees. Fund it first.",
+        "{who} has {}; this needs about {} for fees. Fund it first.",
         if held == 0 { "no LGO".to_owned() } else { units(held, Some(&native_meta())) },
-        lgo(fee, 2)
+        lgo(needed_for(fee), 2)
     )
 }
 
@@ -57,19 +57,19 @@ mod tests {
         assert_eq!(none.as_object().unwrap().len(), Spend::ALL.len());
         assert_eq!(
             none["request_deposit"],
-            "Your account has no LGO; this costs about 0.0029 LGO in fees. Fund it first."
+            "Your account has no LGO; this needs about 0.0036 LGO for fees. Fund it first."
         );
         // A deposit's fee is 2,879,136 and its proof's 26,810,256: this covers the first alone.
         let some = short(Some(10_000_000), Some(&fees));
         assert_eq!(some.get("request_deposit"), None);
         assert_eq!(
             some["prove_deposit"],
-            "Your account has 0.01 LGO; this costs about 0.027 LGO in fees. Fund it first."
+            "Your account has 0.01 LGO; this needs about 0.034 LGO for fees. Fund it first."
         );
         assert_eq!(short(Some(1_000_000_000_000), Some(&fees)), json!({}));
-        // A fee is said whatever the account holds: half as much again is kept for it.
+        // A fee is said whatever the account holds: a quarter more has to be there for it.
         let fee = &view("aa", true, None, Some(&fees))["fees"]["request_deposit"];
-        assert_eq!(*fee, json!({ "keep": "4318704", "amount": "0.0029 LGO" }));
+        assert_eq!(*fee, json!({ "needed": "3598920", "amount": "0.0029 LGO" }));
     }
 
     #[test]
@@ -77,8 +77,8 @@ mod tests {
         let fees = FeeState { exec: 8, stor: 8 };
         let open = estimate(Spend::OpenMarket, 1, &fees);
         let both = open + estimate(Spend::CreateToken, 1, &fees);
-        assert!(short(Some(kept_for(both) - 1), Some(&fees))["open_market"].is_string());
-        assert_eq!(short(Some(kept_for(both)), Some(&fees)).get("open_market"), None);
+        assert!(short(Some(needed_for(both) - 1), Some(&fees))["open_market"].is_string());
+        assert_eq!(short(Some(needed_for(both)), Some(&fees)).get("open_market"), None);
     }
 
     #[test]

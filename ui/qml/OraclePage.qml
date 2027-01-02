@@ -385,6 +385,7 @@ Page {
                 client: page.client
                 text: page.creating ? qsTr("Creating…") : qsTr("Create the feed")
                 busy: page.creating
+                busyText: ""
                 confirmText: qsTr("Create")
                 detail: qsTr("Your node makes a feed of the price of XMR in %1 on LEZ, signed by %2, its poster. Each price you then post is a transaction of its own.")
                             .arg(quote.display).arg(page.client.nameOf(page.client.oracleAccount))

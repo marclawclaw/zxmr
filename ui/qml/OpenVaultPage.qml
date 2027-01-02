@@ -485,7 +485,7 @@ Page {
                           : page.automating ? qsTr("Waiting for you in the Monero wallet app.")
                           : page.mustCheck ? qsTr("Check first whether the last request went through.")
                           : page.flowBusy ? qsTr("A vault is being opened: one at a time.")
-                          : page.shownGranted ? "" : page.client.cannotAutomate
+                          : page.shownGranted || page.manualGrant ? "" : page.client.cannotAutomate
                     onClicked: page.shownGranted || page.manualGrant ? page.client.manageWallets() : page.client.automateWallet(page.wallet.name)
                 }
                 ActionButton {

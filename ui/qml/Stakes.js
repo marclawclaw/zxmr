@@ -80,7 +80,7 @@ function statusText(status) {
 //   fraud        the attestation's FraudProof params, or null (Unchecked)
 //   standing     stakeState() of the account's stake, or null (not read)
 //   balance      the account's native balance (units), or null (not read)
-//   fees         the fee of each send, `{ "<spend>": { keep, amount } }` (zxmr_module's able_roles), or null (not read)
+//   fees         the fee of each send, `{ "<spend>": { needed, amount } }` (zxmr_module's able_roles), or null (not read)
 //   autoRelay    whether the node pushes on its own
 // Each readiness is `{ ok, text, action }`: `action` is what to do about a
 // "no": "stakes" (the Stakes page) or "" (none; with no account, the page's account bar selects it).
@@ -88,7 +88,7 @@ function statusText(status) {
 // The fee that comes out of the same balance as the stake or the bond: what to keep for it (units), and its words.
 function feeOf(ctx, spend) {
     var f = ctx.fees && ctx.fees[spend]
-    return f ? { keep: amount(f.keep), text: " and about " + f.amount + " in fees" } : { keep: 0, text: "" }
+    return f ? { keep: amount(f.needed), text: " and about " + f.amount + " in fees" } : { keep: 0, text: "" }
 }
 
 function pushReadiness(ctx) {

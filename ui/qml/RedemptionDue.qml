@@ -230,6 +230,7 @@ ColumnLayout {
         detail: qsTr("Your node proves the payment and its change with the reserve wallet, in several LEZ transactions. The redemption is settled once the last one is in.")
         reason: due.proveReason
         busy: due.proving
+        busyText: ""
         primary: due.primary
         onConfirmed: due.client.proveRedemption(Z.num(due.vault.id), due.record.txid)
     }

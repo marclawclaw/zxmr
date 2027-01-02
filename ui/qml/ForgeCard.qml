@@ -53,9 +53,10 @@ Card {
             text: card.client.forging ? qsTr("Pushing a false header…") : qsTr("Push a false header")
             confirmText: card.status && card.status.confirm ? card.status.confirm.button : qsTr("Push the false header")
             detail: card.status && card.status.confirm ? card.status.confirm.title + "\n\n" + card.status.confirm.lines.join("\n\n") : ""
-            reason: card.blocked
+            reason: card.client.configProblem || card.blocked
             linkText: card.status && card.status.action === "settings" ? qsTr("Open Settings ›") : ""
             busy: card.client.forging
+            busyText: ""
             onLinked: card.settingsRequested()
             onConfirmed: card.push()
         }

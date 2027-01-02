@@ -653,11 +653,19 @@ impl Env {
     }
 
     /// A collateral's price, read from its feed: collateral units per XMR and
-    /// when it was set. `None` while the feed holds none or is not listed.
+    /// when it was set. `None` while the feed holds none ([`Env::feed_empty`]) or was not read.
     pub fn price_of(&self, market: &Market, index: usize) -> Option<Price> {
         let spec = &market.collaterals.get(index)?.spec;
         let f = self.feed_at(&spec.feed, Some(&spec.feed_program))?;
         Some(Price { collateral_per_xmr: f.price?, updated_at: f.timestamp? })
+    }
+
+    /// Whether the feed of a collateral was read and holds no price. Not so when it was not read: then nothing is
+    /// known of its price.
+    pub fn feed_empty(&self, market: &Market, index: usize) -> bool {
+        let spec = market.collaterals.get(index).map(|c| &c.spec);
+        spec.and_then(|s| self.feed_at(&s.feed, Some(&s.feed_program)))
+            .is_some_and(|f| f.price.is_none() || f.timestamp.is_none())
     }
 
     /// How far the attestation of `market` has come, if it is the one this node reads.

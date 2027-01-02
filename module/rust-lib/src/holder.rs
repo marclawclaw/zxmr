@@ -22,7 +22,7 @@ use serde_json::{json, Map, Value};
 use crate::curate::fmt;
 use crate::curate::model::{Env, Market, Price, Records, Request, Vault};
 use crate::curate::params::network_of;
-use crate::spending::{kept_for, lgo};
+use crate::spending::{lgo, needed_for};
 
 /// The Use pages' answer for `request`, from `records`.
 pub fn view(records: &Records, request: &Value, env: &Env) -> Result<Value, String> {
@@ -69,20 +69,25 @@ fn at_most(piconero: u128) -> String {
     }
 }
 
-/// The price of `market`'s collateral `index` if the program would take it, or what it waits for.
-fn fresh_price(market: &Market, index: usize, env: &Env) -> Result<Price, String> {
+/// The price of `market`'s collateral `index`, which the sentences call `what`, if the program would take it
+/// (`None`: its feed was not read), or what it waits for.
+fn fresh_price(market: &Market, index: usize, what: &str, env: &Env) -> Result<Option<Price>, String> {
     let Some(p) = env.price_of(market, index) else {
-        return Err("This collateral has no price yet, so no deposit can be quoted or taken.".to_owned());
+        if !env.feed_empty(market, index) {
+            return Ok(None);
+        }
+        return Err(format!("{what} has no price yet, so no deposit can be quoted or taken."));
     };
     let (age, max) = (env.now.saturating_sub(p.updated_at), market.params.max_price_age);
     if age > max {
         return Err(format!(
-            "Waiting for a new price: the last one is {} old, and this market takes none older than {}.",
+            "Waiting for a new price of {}: the last one is {} old, and this market takes none older than {}.",
+            what.replacen("This", "this", 1).replacen("The", "the", 1),
             fmt::duration(age),
             fmt::duration(max)
         ));
     }
-    Ok(p)
+    Ok(Some(p))
 }
 
 /// Whether the vault can take a deposit of `amount` now, in the order the program checks it; `Err`: why not.
@@ -105,7 +110,9 @@ fn check_mint(records: &Records, request: &Value, amount: u128, env: &Env) -> Re
     if c.retired {
         return Err("The curator retired this operator's collateral, so it can't take deposits. Choose another.".into());
     }
-    let price = fresh_price(m, v.collateral_index, env)?.collateral_per_xmr;
+    // Without the price nothing below can be told: LEZ decides.
+    let Some(price) = fresh_price(m, v.collateral_index, "This collateral", env)? else { return Ok(()) };
+    let price = price.collateral_per_xmr;
 
     // What the vault may owe in all: the market's cap, and what its collateral secures (the program's
     // `required_collateral`, backwards).
@@ -141,7 +148,7 @@ fn check_mint(records: &Records, request: &Value, amount: u128, env: &Env) -> Re
         return Err(format!("Your bond is {bond_text}, but this account holds {held_text}. Add funds or enter less."));
     }
     match raw(request, "fee").filter(|_| c.spec.token == fmt::NATIVE_TOKEN) {
-        Some(fee) if bond > held.saturating_sub(kept_for(fee)) => Err(format!(
+        Some(fee) if bond > held.saturating_sub(needed_for(fee)) => Err(format!(
             "Your bond of {bond_text} leaves too little of this account's {held_text} for the fee (about {}). Add LGO or enter less.",
             lgo(fee, 2)
         )),
@@ -154,10 +161,12 @@ fn check_mint(records: &Records, request: &Value, amount: u128, env: &Env) -> Re
 fn market_room(records: &Records, m: &Market, env: &Env) -> Result<u128, String> {
     let mut room = u128::MAX;
     if m.params.min_stake_bps > 0 {
-        let price = fresh_price(m, m.stake_index, env)?.collateral_per_xmr;
-        let worth = mul_div(m.stake, fmt::PICONERO, price, false).unwrap_or(u128::MAX);
-        let covers = mul_div(worth, 10_000, u128::from(m.params.min_stake_bps), false).unwrap_or(u128::MAX);
-        room = covers.saturating_sub(m.supply);
+        let token = m.collaterals.get(m.stake_index).map_or_else(String::new, |c| env.token_label(&c.spec.token));
+        if let Some(price) = fresh_price(m, m.stake_index, &format!("The market's stake ({token})"), env)? {
+            let worth = mul_div(m.stake, fmt::PICONERO, price.collateral_per_xmr, false).unwrap_or(u128::MAX);
+            let covers = mul_div(worth, 10_000, u128::from(m.params.min_stake_bps), false).unwrap_or(u128::MAX);
+            room = covers.saturating_sub(m.supply);
+        }
     }
     if let Some(cap) = m.source.exposure_cap {
         let backed = records.markets.iter().filter(|o| o.source.program == m.source.program).map(|o| o.supply).sum();
@@ -207,7 +216,11 @@ fn claims(records: &Records, requests: &[Request], waiting: &str, env: &Env) -> 
         let Some(v) = records.vault(r.vault) else { continue };
         let (Some(m), Some(deadline)) = (records.market(v.market), r.body()["deadline"].as_u64()) else { continue };
         let reason = if v.is_active() {
-            undelivered(m, v, deadline, env)
+            undelivered(m, v, deadline, env).or_else(|| {
+                // The program values the debt at the vault's price, even an old one, but it needs one.
+                env.feed_empty(m, v.collateral_index)
+                    .then(|| "Waiting for a first price of the vault's collateral, to value what is owed.".to_owned())
+            })
         } else {
             // Liquidated: paid at its rate once payouts are open, whatever the deadline was.
             let p = crate::exits::payouts(m, v, env);
@@ -327,7 +340,7 @@ mod tests {
             (price("price", Value::Null), "This collateral has no price yet, so no deposit can be quoted or taken."),
             (
                 price("timestamp", (fixture()["now"].as_u64().unwrap() - 7_200_000).into()),
-                "Waiting for a new price: the last one is 2 h old, and this market takes none older than 1 h.",
+                "Waiting for a new price of this collateral: the last one is 2 h old, and this market takes none older than 1 h.",
             ),
             (
                 market("params.max_per_operator", (416 * XMR).into()),
@@ -344,6 +357,10 @@ mod tests {
         ] {
             assert_eq!(mint(&f, 4, amount, None, None), said);
         }
+        // Feeds that were not read say nothing of the price.
+        let mut unread = fixture();
+        unread["calls"]["oracle_status"]["feeds"] = json!([]);
+        assert_eq!(mint(&unread, 4, amount, None, None), "");
     }
 
     #[test]
@@ -416,7 +433,10 @@ mod tests {
 
     /// Redemption 19 (vault 4) at `after` its deadline, with the attestation's tip and stalls.
     fn claim(after: i64, attestation: Option<(u64, Vec<(u64, u64)>)>, liquidated: bool) -> String {
-        let mut f = fixture();
+        claim_in(fixture(), after, attestation, liquidated)
+    }
+
+    fn claim_in(mut f: Value, after: i64, attestation: Option<(u64, Vec<(u64, u64)>)>, liquidated: bool) -> String {
         let r = f["calls"]["records"]["redemption"][index(&f, "redemption", 19)].clone();
         let now = r["status"]["Pending"]["deadline"].as_u64().unwrap().saturating_add_signed(after);
         let program = f["calls"]["records"]["market"][index(&f, "market", 1)]["source"]["program"].clone();
@@ -457,6 +477,12 @@ mod tests {
         assert!(resumed.contains("(in 5 h) if the operator hasn't delivered: it got more time"), "{resumed}");
         assert_eq!(claim(1, Some((0, vec![(HOUR, 2 * HOUR)])), false), "");
         assert_eq!(claim(1, Some((0, vec![(7 * HOUR, 3 * HOUR)])), false), "");
+        // What is owed is valued at the last price, however old; a feed without one has nothing to value it at.
+        let mut f = fixture();
+        f["calls"]["oracle_status"]["feeds"][0]["price"] = Value::Null;
+        assert!(claim_in(f.clone(), 1, None, false).starts_with("Waiting for a first price"));
+        f["calls"]["oracle_status"]["feeds"] = json!([]);
+        assert_eq!(claim_in(f, 1, None, false), "");
         // A liquidated vault pays once its payouts are open, whatever the deadline.
         assert!(claim(-(HOUR as i64), None, true).starts_with("Payouts start after "));
     }

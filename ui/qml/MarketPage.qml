@@ -41,9 +41,11 @@ Page {
     readonly property bool bondInLgo: vault !== null && Z.isNative(market.collaterals[vault.collateral_index].spec.token)
     readonly property var funds: Object.assign(holding ? { held: String(holding.balance) } : {}, bondInLgo && fee !== "" ? { fee: fee } : {})
     property string fee: ""
-    onBondInLgoChanged: if (bondInLgo) client.call("spend_estimate", [JSON.stringify({ items: [{ spend: "request_deposit" }] })], function (err, r) {
+    onBondInLgoChanged: readFee()
+    Connections { target: page.client; function onRefreshedAtChanged() { page.readFee() } }
+    function readFee() { if (bondInLgo) client.call("spend_estimate", [JSON.stringify({ items: [{ spend: "request_deposit" }] })], function (err, r) {
         if (!err && r && r.fee) page.fee = String(r.fee)
-    })
+    }) }
 
     onMarketIdChanged: { picked = -1; sendError = ""; pickFirst() }
     onVaultsChanged: if (picked < 0) pickFirst()

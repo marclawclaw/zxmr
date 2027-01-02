@@ -499,9 +499,11 @@ mod tests {
         // The minimum is checked at a fresh price; a market with no supply has none to check.
         assert!(due(take(1), |_, e| e.now += 3_600_000).starts_with("The price of USDL is 1 h 2 min old"));
         assert_eq!(
-            due(take(1), |_, e| e.oracle = None),
+            due(take(1), |_, e| e.oracle.as_mut().unwrap().feeds.iter_mut().for_each(|f| f.price = None)),
             "USDL has no price yet: checking what has to stay waits for one."
         );
+        // Feeds that were not read say nothing of the price.
+        assert_eq!(due(take(1), |_, e| e.oracle = None), "");
         assert_eq!(due(take(40_000_000_000), |m, e| (m.supply, e.oracle) = (0, None)), "");
     }
 

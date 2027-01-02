@@ -281,7 +281,7 @@ Item {
                               : qsTr("Let your node use the reserve wallet")
                         reason: auto.hot ? "" : auto.asked !== null && auto.asked.state === "asking" ? qsTr("Waiting for you in the Monero wallet app.")
                               : auto.asked !== null && auto.asked.canAsk === false ? qsTr("Check first whether the last request went through.")
-                              : view.client.cannotAutomate
+                              : auto.asked !== null && auto.asked.fallback === true ? "" : view.client.cannotAutomate
                         onClicked: auto.hot || (auto.asked !== null && auto.asked.fallback === true) ? view.client.manageWallets() : view.client.automateReserve(auto.reserve)
                     }
                     // Renewing is asking again for the same wallet: the wallet app shows its review, with the end date to choose.

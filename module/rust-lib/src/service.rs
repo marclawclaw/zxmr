@@ -1444,14 +1444,21 @@ impl<B: Backends> Service<B> {
         }
         let lez = self.lez_for(None, &Progress::none());
         let fees = lez.fee_state().ok();
+        // While no wallet is open it holds no key at all: that says nothing of an account.
+        let open = lez.own_accounts().is_ok_and(|own| !own.is_empty());
         // One account may act in several roles: it is read once.
         let mut read = BTreeMap::new();
         let mut out = serde_json::Map::new();
         for (role, account) in roles.into_iter().filter(|(_, a)| !roles::is_none(a)) {
             let said = read.entry(account).or_insert_with_key(|a| {
-                let signs = crate::hash(a).and_then(|id| signer::unusable(&lez, &config.program_id, &id));
+                let refused = crate::hash(a).and_then(|id| signer::unusable(&lez, &config.program_id, &id));
                 // Not read is not refused: the send asks again.
-                crate::able::view(a, !matches!(signs, Ok(Some(_))), lez.native_balance(a).ok(), fees.as_ref())
+                crate::able::view(
+                    a,
+                    !(open && matches!(refused, Ok(Some(_)))),
+                    lez.native_balance(a).ok(),
+                    fees.as_ref(),
+                )
             });
             out.insert(role.to_owned(), said.clone());
         }
