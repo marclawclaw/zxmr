@@ -201,12 +201,13 @@ QJsonObject decodeReply(const QString &value)
 
 Registered afterRegister(bool answered, const QJsonObject &reply)
 {
-    if (!answered) return {false, QStringLiteral("zxmr_module did not answer")};
+    if (!answered) return {false, QStringLiteral("zxmr_module did not answer"), false, true, {}};
     if (!reply.value(QStringLiteral("ok")).toBool()) {
         const QString e = reply.value(QStringLiteral("error")).toString();
-        return {false, e.isEmpty() ? QStringLiteral("not registered") : e};
+        return {false, e.isEmpty() ? QStringLiteral("not registered") : e, reply.value(QStringLiteral("sending")).toBool(),
+                reply.value(QStringLiteral("unsure")).toBool(), reply.value(QStringLiteral("refusal")).toObject()};
     }
-    return {true, {}};
+    return {true, {}, true, false, {}};
 }
 
 }  // namespace zxmrvault
