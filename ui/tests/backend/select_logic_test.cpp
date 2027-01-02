@@ -99,6 +99,12 @@ private slots:
         QCOMPARE(answer(QStringLiteral("regtest"), rows, 5).value(QStringLiteral("accounts")).toArray().size(), 5);
     }
 
+    void who_to_send_to_is_not_asked_as_an_account_to_act_as() {
+        const QString to = params(recipientRole(), QStringLiteral("local")).value(QStringLiteral("purpose")).toString();
+        QCOMPARE(to, QStringLiteral("Choose the LEZ account to send zXMR to."));
+        QVERIFY(params(QStringLiteral("user"), QStringLiteral("local")).value(QStringLiteral("purpose")).toString().contains(QStringLiteral("signs")));
+    }
+
     void a_ref_gives_the_account_back_and_a_wrong_chain_gives_none() {
         for (const QString &net : {QStringLiteral("regtest"), QStringLiteral("testnet")}) {
             for (const QString &id : {kA, kB, QStringLiteral("00").repeated(32), QStringLiteral("00").repeated(3) + QStringLiteral("ff").repeated(29)}) {
