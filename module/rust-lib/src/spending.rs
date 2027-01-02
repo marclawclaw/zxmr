@@ -178,6 +178,13 @@ pub fn estimate(spend: Spend, count: u64, fees: &FeeState) -> u128 {
     one.saturating_mul(u128::from(count))
 }
 
+/// What an account should keep for a send whose fee is estimated at `fee`. The wallet takes a quarter more than
+/// the fee from the account before the transaction runs (its gas margin) and returns what is not used; the rest
+/// is for a base fee that rises before the block.
+pub fn kept_for(fee: u128) -> u128 {
+    fee.saturating_add(fee / 2)
+}
+
 /// What a page asks the price of.
 #[derive(Debug, Deserialize)]
 struct Request {
@@ -210,7 +217,7 @@ pub fn answer(request: &str, fees: impl FnOnce() -> Result<FeeState>) -> Result<
 }
 
 /// A fee for reading, to `digits` significant digits: "0.027 LGO".
-fn lgo(fee: u128, digits: u32) -> String {
+pub fn lgo(fee: u128, digits: u32) -> String {
     let cut = 10u128.pow(fee.checked_ilog10().unwrap_or(0).saturating_sub(digits - 1));
     units(fee.saturating_add(cut / 2) / cut * cut, Some(&native_meta()))
 }

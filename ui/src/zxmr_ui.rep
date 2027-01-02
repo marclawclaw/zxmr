@@ -74,9 +74,12 @@ class ZxmrUi
     // { state: "ok" | "failed", error, open, wallets: [{ name, label, address (primary; "" until
     // the wallet is open), open }] }. Set by listReserveWallets and unlockReserve.
     PROP(QString reserveJson="" READONLY)
-    // Opening a vault: { market, step: "unlock" | "grant" | "send" | "done",
+    // Opening a vault: { market, step: "unlock" | "grant" | "sign" | "send" | "done",
     //   state: "working" | "waiting" | "ok" | "cancelled" | "failed" | "needs_wallet" | "needs_grant",
-    //   wallet, reserve, error, note }. `note`: while step "send" works, the sentence of the
+    //   wallet, reserve, error, note, refusal, unsure }. `sign` is the reserve wallet's signature, `send` the
+    // vault's transaction on LEZ. `refusal`: zxmr_module's { kind, cause, text, technical } of a transaction that
+    // was not sent, else null. `unsure`: LEZ may have taken it all the same (an answer was lost).
+    // `note`: while step "sign" or "send" works, the sentence of the
     // register_vault job zxmr_module runs in the background; "" otherwise. `needs_grant`: nothing was signed or sent; zxmr_module has no
     // automation grant on the wallet, which its owner makes in the Monero wallet app.
     PROP(QString vaultJson="" READONLY)

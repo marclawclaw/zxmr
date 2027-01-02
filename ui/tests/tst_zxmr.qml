@@ -1574,7 +1574,10 @@ Item {
             tryVerify(() => bar.dialog.opened, 2000)
             // Straight to the account the wallet named; no list to pick from was read, and nothing was asked of the module before.
             tryVerify(() => calls.some(c => c.m === "account_change"), 2000)
-            compare(calls.find(c => c.m === "account_change").a, ["curator", acct1])
+            // The module is given the wallet's entry to check too, so what it says names the account by its label.
+            const checked = calls.find(c => c.m === "account_change").a
+            compare(checked[0], "curator")
+            compare(JSON.parse(checked[1]), entry)
             tryVerify(() => calls.some(c => c.m === "choose_account"), 2000)
             const chosen = calls.find(c => c.m === "choose_account").a
             compare(chosen[0], "curator")
@@ -2134,7 +2137,7 @@ Item {
         // A change that leaves something behind says what, and waits for the person.
         function test_a_change_that_leaves_something_behind_waits_for_the_person() {
             const f = top.loadFixture()
-            const warn = "2 markets are curated by 3eHkM3…11jV: they stay with 3eHkM3…11jV, and only 3eHkM3…11jV can change them."
+            const warn = "You curate zXMR-1 and zXMR-2 as Main (3eHkM3…11jV). If you switch to Curator (BDrX4t…HKUz), you can't manage them from here until you switch back. Nothing moves: the markets stay with Main."
             f.calls.account_change = { curator: { warnings: [warn] } }
             const view = loaded(f)
             const calls = []
@@ -5722,6 +5725,8 @@ Item {
                 { tag: "grant, wallet closed", persona: "approved", market: 6, amount: "100", text: /access to reserve-north is not in force/,
                   tweak: fx => { fx.calls.wallet_automation.grants[0].open = false } },
                 { tag: "more than held", persona: "approved", market: 6, amount: "5000", text: /You hold 2,400 LGO; that is more/ },
+                { tag: "all that is held, the fee left out", persona: "approved", market: 6, amount: "2400",
+                  text: /^You hold 2,400 LGO; locking 2,400 LGO leaves too little for the fee \(about 0\.027 LGO\)\. Lock at most 2,399\.95 LGO, or add LGO to this account\.$/ },
                 { tag: "bond too small", persona: "approved", market: 6, amount: "100", fee: "9", text: /The bond must cover your fee/ },
                 { tag: "bond too big", persona: "approved", market: 6, amount: "100", bond: "11", text: /The bond is at most 10%/ },
                 { tag: "fraction of a unit", persona: "approved", market: 6, amount: "0.0000000001", text: /Give the collateral to lock/ },
@@ -5854,14 +5859,18 @@ Item {
         function test_open_flow_states_data() {
             const flow = (step, state, extra) => Object.assign({ market: 6, step: step, state: state, wallet: "reserve-north", reserve: "r", error: "" }, extra || {})
             return [
-                { tag: "unlocking", flow: flow("unlock", "waiting"), rows: ["wait", "todo", "todo"], notice: "" },
-                { tag: "sending", flow: flow("send", "working"), rows: ["done", "done", "now"], notice: "" },
+                { tag: "unlocking", flow: flow("unlock", "waiting"), rows: ["wait", "todo", "todo", "todo"], notice: "" },
+                { tag: "signing", flow: flow("sign", "working"), rows: ["done", "done", "now", "todo"], notice: "" },
+                { tag: "sending", flow: flow("send", "working"), rows: ["done", "done", "done", "now"], notice: "" },
                 { tag: "needs a grant", flow: flow("grant", "needs_grant", { error: "zxmr_module has no automation grant on reserve-north: grant it in the Monero wallet app" }),
-                  rows: ["done", "failed", "todo"], notice: "Nothing was signed or sent" },
-                { tag: "declined", flow: flow("unlock", "cancelled", { error: "cancelled" }), rows: ["failed", "todo", "todo"], notice: "Cancelled: nothing was signed or sent" },
-                { tag: "refused", flow: flow("send", "failed", { error: "NotApproved" }), rows: ["done", "done", "failed"], notice: "Not opened" },
-                { tag: "no wallet", flow: flow("unlock", "needs_wallet", { error: "no regtest wallet named x" }), rows: ["failed", "todo", "todo"], notice: "Open the reserve wallet first" },
-                { tag: "opened", flow: flow("done", "ok"), rows: ["done", "done", "done"], notice: "Vault opened" }
+                  rows: ["done", "failed", "todo", "todo"], notice: "Nothing was signed or sent" },
+                { tag: "declined", flow: flow("unlock", "cancelled", { error: "cancelled" }), rows: ["failed", "todo", "todo", "todo"], notice: "Cancelled: nothing was signed or sent" },
+                { tag: "refused", flow: flow("send", "failed", { error: "NotApproved" }), rows: ["done", "done", "done", "failed"], notice: "Not opened" },
+                { tag: "not signed", flow: flow("sign", "failed", { error: "the wallet is locked" }), rows: ["done", "done", "failed", "todo"], notice: "Not opened: nothing was sent" },
+                { tag: "answer lost", flow: flow("send", "failed", { error: "lez_core: no answer within 180 s (send)", unsure: true }),
+                  rows: ["done", "done", "done", "failed"], notice: "The vault may not be open" },
+                { tag: "no wallet", flow: flow("unlock", "needs_wallet", { error: "no regtest wallet named x" }), rows: ["failed", "todo", "todo", "todo"], notice: "Open the reserve wallet first" },
+                { tag: "opened", flow: flow("done", "ok"), rows: ["done", "done", "done", "done"], notice: "Vault opened" }
             ]
         }
         function test_open_flow_states(row) {
@@ -5885,6 +5894,48 @@ Item {
                 press(findChild(view, "dismissVaultButton"))
                 compare(calls.filter(c => c.m === "zxmr_ui.dismissVault").length, 1)
             }
+        }
+
+        // A transaction that was not sent: the cause and what to do; the wallet's own words are folded away.
+        function test_open_refused_for_funds() {
+            const view = loaded("approved", 1280, "operate/open")
+            const calls = record(view)
+            const text = "Account BrGB6S…3hhk holds 1,000 LGO. This transaction was not sent and cost nothing."
+            const flow = refusal => JSON.stringify({ market: 6, step: "send", state: "failed", wallet: "reserve-north", reserve: "r",
+                                                     error: "Not enough LGO. " + text, refusal: refusal, unsure: false })
+            view.client.backend.vaultJson = flow({ kind: "funds", cause: "not enough LGO", text: text, technical: "wallet FFI error 26 (holds less)" })
+            const notice = findChild(view, "vaultNotice")
+            tryVerify(() => notice.visible, 1000)
+            compare(notice.title, "Vault not opened: not enough LGO")
+            compare(notice.message, text)
+            const technical = findChild(view, "vaultTechnicalText")
+            verify(!technical.visible)
+            findChild(view, "vaultTechnical").expanded = true
+            tryVerify(() => technical.visible, 1000)
+            compare(technical.text, "wallet FFI error 26 (holds less)")
+            verify(findChild(view, "addFundsButton").visible && findChild(view, "addFundsButton").enabled)
+            compare(findChild(view, "dismissVaultButton").text, "Lock less")
+            press(findChild(view, "dismissVaultButton"))
+            compare(calls.filter(c => c.m === "zxmr_ui.dismissVault").length, 1)
+            // Another refusal has no such way out.
+            view.client.backend.vaultJson = flow({ kind: "", cause: "the transaction would fail", text: "Try again.", technical: "x" })
+            tryVerify(() => notice.title === "Vault not opened: the transaction would fail", 1000)
+            verify(!findChild(view, "addFundsButton").visible)
+            compare(findChild(view, "dismissVaultButton").text, "Back to the form")
+        }
+
+        // "If the answer was lost" is said only when it may have been.
+        function test_open_says_a_lost_answer_only_when_it_can_be() {
+            const view = loaded("approved", 1280, "operate/open")
+            const notice = findChild(view, "vaultNotice")
+            const lost = (step, unsure) => {
+                view.client.backend.vaultJson = JSON.stringify({ market: 6, step: step, state: "failed", wallet: "w", reserve: "r", error: "no answer " + step + unsure, refusal: null, unsure: unsure })
+                tryVerify(() => notice.visible && notice.message.indexOf("no answer " + step + unsure) === 0, 1000)
+                return /If the answer was lost/.test(notice.message)
+            }
+            verify(lost("send", true))
+            verify(!lost("send", false))
+            verify(!lost("sign", false))
         }
 
         // A vault that was opened says the state of its LEZ transaction, when the module said it.

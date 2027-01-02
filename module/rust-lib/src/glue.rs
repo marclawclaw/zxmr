@@ -40,6 +40,7 @@ use crate::{
     inclusion::{self, wait_until, Wall, Watch, PACE},
     service::{err, now_ms, ok, reply_value, Backends, Service},
     spending::FeeState,
+    unsent::Unsent,
     wallet::{self, Backend, BackendWallet, BACKEND_MODULE, THIS_MODULE},
     Chain, Evidence, Lez, ReceivedOutput, Result, Wallet,
 };
@@ -660,7 +661,8 @@ impl Lez for LezClient {
     ) -> Result<Value> {
         // The signers' nonces before the send: a higher one says the
         // transaction is in a block (`inclusion`).
-        let watch = Watch::before(signing(&accounts, &signers), |id| self.account(id))?;
+        let watch = Watch::before(signing(&accounts, &signers), |id| self.account(id))
+            .map_err(|e| Unsent::unread(&e).to_string())?;
         // The first funded signer pays, with the wallet's default fees. The
         // wallet simulates the transaction first and refuses one that would
         // revert; it answers `{ success, tx_hash, error, … }` once the
@@ -682,10 +684,37 @@ impl Lez for LezClient {
         landed(&r, &watch, |id| self.account(id))
     }
 
+    fn revert_reason(
+        &self,
+        accounts: &[String],
+        root: u64,
+        signers: &[bool],
+        message: &[u8],
+        actor_programs: &[String],
+    ) -> Option<String> {
+        // `dry_run`: simulated, not sent, and the report carries the reason that a refused send only logs.
+        let r = modules()
+            .lez_core
+            .send_generic_public_transaction_with_timeout(
+                accounts,
+                root,
+                signers,
+                message,
+                "",
+                actor_programs,
+                "",
+                true,
+                LEZ_READ_TIMEOUT,
+            )
+            .ok()?;
+        let report: Value = serde_json::from_str(&r).ok()?;
+        report["dry_run"]["revert_reason"].as_str().map(str::to_owned)
+    }
+
     fn transfer(&self, from: &str, to: &str, amount: u128) -> Result<()> {
         // The wallet's own native transfer: it knows `to` may be a new
         // account of its own and attaches what admits it. `from` signs.
-        let watch = Watch::before([from], |id| self.account(id))?;
+        let watch = Watch::before([from], |id| self.account(id)).map_err(|e| Unsent::unread(&e).to_string())?;
         let r = modules()
             .lez_core
             .transfer_public_with_timeout(from, to, &hex::encode(amount.to_le_bytes()), "", false, LEZ_TIMEOUT)

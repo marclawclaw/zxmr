@@ -45,11 +45,12 @@ struct Poll {
     enum Kind {
         Continue,    // queued or running: show `text`, ask again in kPollEveryMs
         DoneOk,      // it ended well: `reply` is { ok: true, result }
-        DoneFailed,  // it ended in failure: `reply` is { ok: false, error }
-        GiveUp       // the module stopped answering: `reply` is { ok: false, error } (say so, and check before trying again)
+        DoneFailed,  // it ended in failure: `reply` is { ok: false, error, refusal, sending, unsure }, as job_status has them
+        GiveUp       // the module stopped answering: `reply` is { ok: false, error, unsure: true } (say so, and check before trying again)
     };
     Kind kind = Continue;
     QString text;
+    bool sending = false;  // Continue: what the job needed first is done, and it is on its LEZ transaction
     QJsonObject reply;
     int failedPolls = 0;  // consecutive failed polls so far, to pass to the next afterPoll
 };

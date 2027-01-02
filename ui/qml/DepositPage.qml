@@ -130,7 +130,7 @@ Page {
                          + (page.liquidated ? qsTr("The vault was liquidated, so you are paid from its collateral.") : qsTr("The operator registers the output next.")) }
         if (p.state !== "failed" && p.state !== "cancelled") return noNotice
         return { severity: LogosNotice.Warning, title: qsTr("Paid, not proven yet"),
-                 text: p.step !== "key" ? qsTr("The proof was refused: %1. You can prove it again.").arg(p.error)
+                 text: p.step !== "key" ? qsTr("The proof was refused: %1. You can prove it again.").arg(p.error.replace(/\.$/, ""))
                      : p.state === "cancelled" ? qsTr("The transaction's key was not shared. It is what proves the payment: prove it again when you are ready.")
                      : qsTr("The transaction's key was not shared: %1. You can also enter it yourself below.").arg(p.error) }
     }

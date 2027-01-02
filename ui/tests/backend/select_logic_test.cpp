@@ -188,6 +188,9 @@ private slots:
         QCOMPARE(ok.value(QStringLiteral("state")).toString(), QStringLiteral("ok"));
         QCOMPARE(ok.value(QStringLiteral("account")).toString(), kA);
         QCOMPARE(ok.value(QStringLiteral("role")).toString(), QStringLiteral("user"));
+        // It stays listed as it was offered: its label and its short address.
+        QVERIFY(!offered.at(0).toObject().value(QStringLiteral("short")).toString().isEmpty());
+        QCOMPARE(ok.value(QStringLiteral("accounts")).toArray(), offered);
         // One the wallet did not offer, even a real account.
         QCOMPARE(picked(QStringLiteral("user"), QStringLiteral("regtest"), offered, kB).value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
         QCOMPARE(picked(QStringLiteral("user"), QStringLiteral("regtest"), {}, ref).value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
