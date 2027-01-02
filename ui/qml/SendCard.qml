@@ -43,7 +43,11 @@ Card {
     property var asked: null
     readonly property bool settled: JSON.stringify(asked) === JSON.stringify(wanted) && !query.pending
     readonly property var plan: query.result
-    onWantedChanged: if (JSON.stringify(asked) !== JSON.stringify(wanted)) pause.restart()
+    onWantedChanged: {
+        // "Sent." is of the last send, not of one being filled in.
+        if (wanted && (wanted.to || wanted.amount)) done = ""
+        if (JSON.stringify(asked) !== JSON.stringify(wanted)) pause.restart()
+    }
     Timer { id: pause; interval: 250; onTriggered: card.asked = card.wanted }
     OperateQuery {
         id: query

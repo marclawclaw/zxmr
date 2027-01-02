@@ -469,6 +469,8 @@ Item {
             compare(findChild(card, "sendDone").text, "Sent. Included in LEZ block 12, fee 0.0004 LGO.")
             // The next send starts with nobody chosen.
             compare(card.picked, null)
+            findChild(card, "sendAmount").text = "9"
+            compare(card.done, "")
             page.destroy()
             wait(0)
         }
@@ -480,7 +482,9 @@ Item {
             tryVerify(() => findChild(card, "sendToError").text.startsWith("That is not an address"), 5000)
             verify(button.reason !== "")
             findChild(card, "sendTo").text = "H9ceCyJSLGz9LdnJFPxbYDTKLxH6yC5yYXHpvqiBZd5x"
-            findChild(card, "sendAmount").text = "0.05"
+            mouseClick(findChild(card, "sendAmount"))
+            for (const key of "0.05") keyClick(key)
+            compare(findChild(card, "sendAmount").text, "0.05")
             tryCompare(button, "reason", "", 5000)
             verify(button.detail.includes("Recipient typed") && button.detail.includes("creates its holding account")
                    && button.detail.includes("LEZ has nothing at this address yet"), button.detail)
