@@ -444,7 +444,7 @@ void ZxmrUiBackend::proveNow(const Proof &proof)
                 Timeout(zxmrjob::kStartMs));
         },
         [this, proof] { return isProof(proof.order.deposit, proof.flow); },
-        [this, proof](const QString &note) { publishProof(proof, QStringLiteral("prove"), QStringLiteral("working"), QString(), note); },
+        [this, proof](const QString &note, bool) { publishProof(proof, QStringLiteral("prove"), QStringLiteral("working"), QString(), note); },
         [this, proof](bool answered, const QJsonObject &r) {
             if (!answered)
                 publishProof(proof, QStringLiteral("prove"), QStringLiteral("failed"), QStringLiteral("zxmr_module did not answer"));
@@ -1095,7 +1095,8 @@ bool ZxmrUiBackend::vaultBusy() const
     return m_vaultState == QStringLiteral("working") || m_vaultState == QStringLiteral("waiting");
 }
 
-void ZxmrUiBackend::publishVault(const QString &step, const QString &state, const QString &error, const QString &note)
+void ZxmrUiBackend::publishVault(const QString &step, const QString &state, const QString &error, const QString &note,
+                                 const QJsonObject &refusal, bool unsure)
 {
     m_vaultState = state;
     setVaultJson(compact(QJsonObject{
@@ -1106,6 +1107,8 @@ void ZxmrUiBackend::publishVault(const QString &step, const QString &state, cons
         {QStringLiteral("reserve"), m_vault.reserve},
         {QStringLiteral("error"), error},
         {QStringLiteral("note"), note},
+        {QStringLiteral("refusal"), refusal.isEmpty() ? QJsonValue() : QJsonValue(refusal)},
+        {QStringLiteral("unsure"), unsure},
     }));
 }
 
@@ -1223,7 +1226,7 @@ void ZxmrUiBackend::checkReserve()
 
 void ZxmrUiBackend::registerNow()
 {
-    publishVault(QStringLiteral("send"), QStringLiteral("working"));
+    publishVault(QStringLiteral("sign"), QStringLiteral("working"));
     const quint64 flow = m_vaultFlow;
     // register_vault is a job, followed as prove_deposit is (proveNow).
     followJob(
@@ -1235,11 +1238,14 @@ void ZxmrUiBackend::registerNow()
                 Timeout(zxmrjob::kStartMs));
         },
         [this, flow] { return flow == m_vaultFlow; },
-        [this](const QString &note) { publishVault(QStringLiteral("send"), QStringLiteral("working"), QString(), note); },
+        [this](const QString &note, bool sending) {
+            publishVault(sending ? QStringLiteral("send") : QStringLiteral("sign"), QStringLiteral("working"), QString(), note);
+        },
         [this](bool answered, const QJsonObject &r) {
             const auto done = zxmrvault::afterRegister(answered, r);
             if (done.ok) publishVault(QStringLiteral("done"), QStringLiteral("ok"), QString(), r.value(QStringLiteral("sent")).toString());
-            else publishVault(QStringLiteral("send"), QStringLiteral("failed"), done.error);
+            else publishVault(done.sending ? QStringLiteral("send") : QStringLiteral("sign"), QStringLiteral("failed"), done.error,
+                              QString(), done.refusal, done.unsure);
         });
 }
 
@@ -1256,7 +1262,7 @@ void ZxmrUiBackend::followJob(const JobStart &start, const JobCurrent &current, 
                 done(s.answered, s.reply);
                 return;
             }
-            note(s.text);
+            note(s.text, false);
             pollJob(s.job, 0, current, note, done);
         });
     });
@@ -1275,7 +1281,7 @@ void ZxmrUiBackend::pollJob(qulonglong job, int failedPolls, const JobCurrent &c
                     if (!current()) return;
                     const zxmrjob::Poll p = zxmrjob::afterPoll(answered, reply, failedPolls);
                     if (p.kind == zxmrjob::Poll::Continue) {
-                        if (!p.text.isEmpty()) note(p.text);
+                        if (!p.text.isEmpty()) note(p.text, p.sending);
                         pollJob(job, p.failedPolls, current, note, done);
                     } else {
                         done(true, p.reply);

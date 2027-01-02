@@ -7,6 +7,7 @@ namespace {
 const QString kOk = QStringLiteral("ok");
 const QString kResult = QStringLiteral("result");
 const QString kError = QStringLiteral("error");
+const QString kUnsure = QStringLiteral("unsure");
 const QString kState = QStringLiteral("state");
 
 bool isJob(const QJsonValue &v)
@@ -66,9 +67,12 @@ Poll afterPoll(bool answered, const QJsonObject &reply, int failedBefore)
             const QString e = job.value(kError).toString();
             p.kind = Poll::DoneFailed;
             p.reply = failure(e.isEmpty() ? QStringLiteral("it failed") : e);
+            for (const QString &key : {QStringLiteral("refusal"), QStringLiteral("sending"), kUnsure})
+                if (job.contains(key)) p.reply.insert(key, job.value(key));
         } else {
             p.kind = Poll::Continue;
             p.text = sentence(job);
+            p.sending = job.value(QStringLiteral("sending")).toBool();
         }
         return p;
     }
@@ -79,6 +83,7 @@ Poll afterPoll(bool answered, const QJsonObject &reply, int failedBefore)
     if (p.failedPolls > kFailedPollsTolerated) {
         p.kind = Poll::GiveUp;
         p.reply = failure(gaveUpText(why));
+        p.reply.insert(kUnsure, true);
     } else {
         p.kind = Poll::Continue;  // text stays what it was: the caller keeps its last
     }
